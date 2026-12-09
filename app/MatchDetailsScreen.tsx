@@ -1834,6 +1834,7 @@ export default function MatchDetailsScreen({
                         className="jk-btn jk-btn-warn jk-btn-sm"
                         onClick={async () => {
                           const sb = getSupabase();
+                          if (!sb) return;
                           const { data } = await sb.rpc("mark_player_no_show", { p_participant_id: p.id });
                           if (data?.ok) {
                             onNotify(isAr ? "تم تسجيل غياب بدون اعتذار وخصم الالتزام" : "No-show recorded");
