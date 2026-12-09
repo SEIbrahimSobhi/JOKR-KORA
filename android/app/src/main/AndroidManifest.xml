@@ -30,6 +30,20 @@
                 <data android:scheme="jokrkora" android:host="invite" />
             </intent-filter>
 
+        
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="jokr-kora.vercel.app" />
+                <data android:scheme="http" android:host="jokr-kora.vercel.app" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jokrkora" />
+            </intent-filter>
         </activity>
 
         <provider

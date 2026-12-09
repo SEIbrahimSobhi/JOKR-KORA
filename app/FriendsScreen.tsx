@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, Star, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
+import { Check, Star, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
 interface FriendsScreenProps {
@@ -23,13 +23,12 @@ export default function FriendsScreen({
   const [friends, setFriends] = useState<any[]>([]);
   const [allPlayers, setAllPlayers] = useState<any[]>([]);
   const [search, setSearch] = useState("");
-  const [inviteTargetPlayer, setInviteTargetPlayer] = useState<any>(null);
+  const [pickingFriend, setPickingFriend] = useState<any>(null);
 
-  async function loadFriendsData() {
+  async function loadData() {
     const sb = getSupabase();
     if (!sb) return;
-
-    const [frRes, plRes] = await Promise.all([
+    const [fRes, pRes] = await Promise.all([
       sb
         .from("user_friends")
         .select("*, friend:friend_id(id, display_name, avatar_url, position)")
@@ -40,35 +39,34 @@ export default function FriendsScreen({
         .select("id, display_name, avatar_url, position")
         .neq("id", currentUserId)
         .order("display_name", { ascending: true })
-        .limit(60),
+        .limit(80),
     ]);
-
-    if (frRes.data) setFriends(frRes.data);
-    if (plRes.data) setAllPlayers(plRes.data);
+    if (fRes.data) setFriends(fRes.data);
+    if (pRes.data) setAllPlayers(pRes.data);
   }
 
   useEffect(() => {
-    loadFriendsData();
+    loadData();
   }, [currentUserId]);
 
   const friendIds = new Set(friends.map((f) => f.friend_id));
-  const organizedMatches = myMatches.filter(
+  const myCreatedMatches = myMatches.filter(
     (m) => m.organizer_id === currentUserId && m.status === "open"
   );
 
-  async function addFriend(friendId: string) {
+  async function addFriend(targetId: string) {
     const sb = getSupabase();
     if (!sb) return;
     await sb.from("user_friends").insert({
       user_id: currentUserId,
-      friend_id: friendId,
+      friend_id: targetId,
       is_favorite: false,
     });
     onNotify(isAr ? "تمت إضافة اللاعب إلى مجموعتك" : "Friend added");
-    loadFriendsData();
+    loadData();
   }
 
-  async function toggleFav(friendId: string, currentFav: boolean) {
+  async function toggleFavorite(friendId: string, currentFav: boolean) {
     const sb = getSupabase();
     if (!sb) return;
     await sb
@@ -77,15 +75,11 @@ export default function FriendsScreen({
       .eq("user_id", currentUserId)
       .eq("friend_id", friendId);
     onNotify(
-      !currentFav
-        ? isAr
-          ? "تم التعيين في المفضلين ⭐"
-          : "Marked favorite"
-        : isAr
-        ? "تمت الإزالة من المفضلين"
-        : "Removed favorite"
+      currentFav
+        ? isAr ? "تمت الإزالة من المفضلين" : "Removed favorite"
+        : isAr ? "تم التعيين في المفضلين ⭐" : "Marked favorite"
     );
-    loadFriendsData();
+    loadData();
   }
 
   async function removeFriend(friendId: string) {
@@ -97,39 +91,35 @@ export default function FriendsScreen({
       .eq("user_id", currentUserId)
       .eq("friend_id", friendId);
     onNotify(isAr ? "تم حذف الصديق من القائمة" : "Friend removed");
-    loadFriendsData();
+    loadData();
   }
 
-  async function addFriendToMatch(matchId: string, friendId: string) {
+  async function inviteToMatch(matchId: string, targetUserId: string) {
     const sb = getSupabase();
     if (!sb) return;
     const { data, error } = await sb.rpc("organizer_add_player", {
       p_match_id: matchId,
-      p_target_user_id: friendId,
+      p_target_user_id: targetUserId,
     });
     if (error || !data?.ok) {
-      onNotify(data?.error || error?.message || "تعذرت الإضافة");
+      onNotify(data?.error || error?.message || (isAr ? "تعذرت الإضافة" : "Failed"));
       return;
     }
-    setInviteTargetPlayer(null);
+    setPickingFriend(null);
     onNotify(
       data.status === "starter"
-        ? isAr
-          ? "تمت إضافة صديقك إلى القائمة الأساسية للمباراة!"
-          : "Added to match starters!"
-        : isAr
-        ? "تمت إضافة صديقك إلى قائمة الانتظار"
-        : "Added to waitlist"
+        ? isAr ? "تمت إضافة صديقك إلى القائمة الأساسية للمباراة!" : "Added to match starters!"
+        : isAr ? "تمت إضافة صديقك إلى قائمة الانتظار" : "Added to waitlist"
     );
   }
 
-  const displayedFriends = friends.filter((f) => {
-    if (tab === "favorites" && !f.is_favorite) return false;
-    const name = f.friend?.display_name || "";
+  const filteredFriends = friends.filter((row) => {
+    if (tab === "favorites" && !row.is_favorite) return false;
+    const name = row.friend?.display_name || "";
     return name.toLowerCase().includes(search.toLowerCase());
   });
 
-  const displayedDiscover = allPlayers.filter((p) =>
+  const filteredPlayers = allPlayers.filter((p) =>
     (p.display_name || "").toLowerCase().includes(search.toLowerCase())
   );
 
@@ -137,9 +127,7 @@ export default function FriendsScreen({
     <div className="jk-screen">
       <div className="jk-screen-header">
         <div>
-          <h2 className="jk-screen-title">
-            {isAr ? "أصدقائي ومجموعتي" : "My Friends & Squad"}
-          </h2>
+          <h2 className="jk-screen-title">{isAr ? "أصدقائي ومجموعتي" : "My Friends & Squad"}</h2>
           <p className="jk-screen-subtitle">
             {isAr
               ? "أضف لاعبي فريقك المفضلين وادعُهم لحجوزاتك بضغطة واحدة"
@@ -151,39 +139,35 @@ export default function FriendsScreen({
         </span>
       </div>
 
-      {/* نافذة اختيار الحجز لإضافة الصديق مباشرة */}
-      {inviteTargetPlayer && (
+      {pickingFriend && (
         <div className="jk-card" style={{ borderColor: "var(--accent)", background: "var(--bg-primary)" }}>
           <div className="jk-match-top">
             <h4 style={{ margin: 0 }}>
-              {isAr
-                ? `إضافة ${inviteTargetPlayer.display_name} إلى حجز:`
-                : `Add ${inviteTargetPlayer.display_name} to:`}
+              {isAr ? `إضافة ${pickingFriend.display_name} إلى حجز:` : `Add ${pickingFriend.display_name} to:`}
             </h4>
             <button
               type="button"
               className="jk-btn jk-btn-secondary jk-btn-sm"
-              onClick={() => setInviteTargetPlayer(null)}
+              onClick={() => setPickingFriend(null)}
             >
               ✕
             </button>
           </div>
-          {organizedMatches.length === 0 ? (
+          {myCreatedMatches.length === 0 ? (
             <p className="jk-screen-subtitle">
-              {isAr
-                ? "ليس لديك حجز مفتوح حاليًا لإضافة اللاعب إليه."
-                : "No open matches organized by you."}
+              {isAr ? "ليس لديك حجز مفتوح حاليًا لإضافة اللاعب إليه." : "No open matches organized by you."}
             </p>
           ) : (
-            organizedMatches.map((m) => (
+            myCreatedMatches.map((m) => (
               <div key={m.id} className="jk-list-row">
-                <span>
+                <span style={{ fontSize: "13px" }}>
                   <b>{m.title}</b> ({m.venue_name})
                 </span>
                 <button
                   type="button"
                   className="jk-btn jk-btn-primary jk-btn-sm"
-                  onClick={() => addFriendToMatch(m.id, inviteTargetPlayer.id)}
+                  style={{ flexShrink: 0 }}
+                  onClick={() => inviteToMatch(m.id, pickingFriend.id)}
                 >
                   {isAr ? "إضافة الآن" : "Add Now"}
                 </button>
@@ -213,24 +197,22 @@ export default function FriendsScreen({
           className={`jk-tab ${tab === "discover" ? "active" : ""}`}
           onClick={() => setTab("discover")}
         >
-          <UserPlus size={14} /> {isAr ? "بحث عن لاعبين" : "Find Players"}
+          <UserPlus size={13} /> {isAr ? "بحث عن لاعبين" : "Find Players"}
         </button>
       </div>
 
       <div className="jk-field">
-        <div style={{ position: "relative" }}>
-          <input
-            className="jk-input"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isAr ? "ابحث عن لاعب بالاسم..." : "Search player by name..."}
-          />
-        </div>
+        <input
+          className="jk-input"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={isAr ? "ابحث عن لاعب بالاسم..." : "Search player by name..."}
+        />
       </div>
 
       {(tab === "friends" || tab === "favorites") && (
         <div className="jk-card">
-          {displayedFriends.length === 0 ? (
+          {filteredFriends.length === 0 ? (
             <div style={{ textAlign: "center", padding: "20px 10px" }}>
               <p className="jk-screen-subtitle" style={{ marginBottom: "12px" }}>
                 {tab === "favorites"
@@ -243,52 +225,59 @@ export default function FriendsScreen({
               </p>
               <button
                 type="button"
-                className="jk-btn jk-btn-primary btn-sm"
+                className="jk-btn jk-btn-primary jk-btn-sm"
                 onClick={() => setTab("discover")}
               >
-                <Search size={14} /> {isAr ? "استكشاف اللاعبين" : "Discover Players"}
+                <UserCheck size={14} /> {isAr ? "استكشاف اللاعبين" : "Discover Players"}
               </button>
             </div>
           ) : (
-            displayedFriends.map((item) => {
-              const p = item.friend;
+            filteredFriends.map((row) => {
+              const p = row.friend;
               if (!p) return null;
               return (
-                <div key={item.friend_id} className="jk-list-row">
+                <div key={row.friend_id} className="jk-list-row">
                   <div
-                    style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }}
+                    style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", minWidth: 0, flex: 1 }}
                     onClick={() => onOpenPlayer(p.id)}
                   >
                     {p.avatar_url ? (
-                      <img src={p.avatar_url} alt={p.display_name} className="jk-initials-avatar" />
+                      <img
+                        src={p.avatar_url}
+                        alt={p.display_name}
+                        className="jk-initials-avatar"
+                        style={{ width: "40px", height: "40px", minWidth: "40px", borderRadius: "50%", objectFit: "cover" }}
+                      />
                     ) : (
-                      <span className="jk-initials-avatar">
+                      <span
+                        className="jk-initials-avatar"
+                        style={{ width: "40px", height: "40px", minWidth: "40px" }}
+                      >
                         {(p.display_name || "P").charAt(0).toUpperCase()}
                       </span>
                     )}
-                    <div>
-                      <b style={{ display: "block" }}>{p.display_name}</b>
+                    <div style={{ minWidth: 0 }}>
+                      <b style={{ display: "block", fontSize: "14px" }}>{p.display_name}</b>
                       <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
                         {p.position || (isAr ? "جوكر" : "Player")}
                       </span>
                     </div>
                   </div>
-
-                  <div style={{ display: "flex", gap: "6px" }}>
+                  <div style={{ display: "flex", gap: "5px", flexShrink: 0 }}>
                     <button
                       type="button"
                       className="jk-btn jk-btn-primary jk-btn-sm"
-                      onClick={() => setInviteTargetPlayer(p)}
+                      onClick={() => setPickingFriend(p)}
                     >
                       {isAr ? "+ لحجز" : "+ Match"}
                     </button>
                     <button
                       type="button"
                       className="jk-btn jk-btn-secondary jk-btn-sm"
-                      style={item.is_favorite ? { color: "#fbbf24", borderColor: "#fbbf24" } : undefined}
-                      onClick={() => toggleFav(p.id, item.is_favorite)}
+                      style={row.is_favorite ? { color: "#fbbf24", borderColor: "#fbbf24" } : undefined}
+                      onClick={() => toggleFavorite(p.id, row.is_favorite)}
                     >
-                      <Star size={14} fill={item.is_favorite ? "#fbbf24" : "none"} />
+                      <Star size={14} fill={row.is_favorite ? "#fbbf24" : "none"} />
                     </button>
                     <button
                       type="button"
@@ -307,42 +296,51 @@ export default function FriendsScreen({
 
       {tab === "discover" && (
         <div className="jk-card">
-          {displayedDiscover.map((p) => {
-            const alreadyFriend = friendIds.has(p.id);
+          {filteredPlayers.map((p) => {
+            const isAlready = friendIds.has(p.id);
             return (
               <div key={p.id} className="jk-list-row">
                 <div
-                  style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }}
+                  style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", minWidth: 0, flex: 1 }}
                   onClick={() => onOpenPlayer(p.id)}
                 >
                   {p.avatar_url ? (
-                    <img src={p.avatar_url} alt={p.display_name} className="jk-initials-avatar" />
+                    <img
+                      src={p.avatar_url}
+                      alt={p.display_name}
+                      className="jk-initials-avatar"
+                      style={{ width: "40px", height: "40px", minWidth: "40px", borderRadius: "50%", objectFit: "cover" }}
+                    />
                   ) : (
-                    <span className="jk-initials-avatar">
+                    <span
+                      className="jk-initials-avatar"
+                      style={{ width: "40px", height: "40px", minWidth: "40px" }}
+                    >
                       {(p.display_name || "P").charAt(0).toUpperCase()}
                     </span>
                   )}
-                  <div>
-                    <b style={{ display: "block" }}>{p.display_name}</b>
+                  <div style={{ minWidth: 0 }}>
+                    <b style={{ display: "block", fontSize: "14px" }}>{p.display_name}</b>
                     <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
                       {p.position || (isAr ? "لاعب" : "Player")}
                     </span>
                   </div>
                 </div>
-
-                {alreadyFriend ? (
-                  <span className="jk-badge">
-                    <UserCheck size={12} /> {isAr ? "صديق" : "Friend"}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="jk-btn jk-btn-primary jk-btn-sm"
-                    onClick={() => addFriend(p.id)}
-                  >
-                    <UserPlus size={14} /> {isAr ? "إضافة" : "Add"}
-                  </button>
-                )}
+                <div style={{ flexShrink: 0 }}>
+                  {isAlready ? (
+                    <span className="jk-badge">
+                      <Check size={12} /> {isAr ? "صديق" : "Friend"}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="jk-btn jk-btn-primary jk-btn-sm"
+                      onClick={() => addFriend(p.id)}
+                    >
+                      <UserPlus size={14} /> {isAr ? "إضافة" : "Add"}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

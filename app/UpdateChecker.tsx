@@ -8,7 +8,7 @@ import { getSupabase } from "@/lib/supabase";
 const CapApp = registerPlugin<any>("App");
 
 function normalizeVer(v: string): string {
-  return String(v || "1.3.1").replace(/^v/i, "").trim();
+  return String(v || "1.3.2").replace(/^v/i, "").trim();
 }
 
 function compareVersions(latest: string, current: string): number {
@@ -40,9 +40,9 @@ export async function getRealInstalledVersion(): Promise<{ version: string; buil
       }
     }
   } catch {
-    // تجاهل في حالة المتصفح
+    // ignore in browser
   }
-  return { version: "1.3.1", build: "4" };
+  return { version: "1.3.2", build: "19" };
 }
 
 export default function UpdateChecker() {
@@ -62,7 +62,7 @@ export default function UpdateChecker() {
       const installed = await getRealInstalledVersion();
       const { data } = await sb
         .from("app_releases")
-        .select("version, release_notes_ar, download_url")
+        .select("version, release_notes, release_notes_ar, download_url")
         .eq("active", true)
         .order("created_at", { ascending: false })
         .limit(1)
@@ -74,7 +74,6 @@ export default function UpdateChecker() {
       const skippedVer =
         typeof window !== "undefined" ? localStorage.getItem("jk-skipped-version") : null;
 
-      // لا تظهر الرسالة إلا إذا كان الإصدار على السيرفر أحدث فعليًا من المثبت على الهاتف
       if (compareVersions(remoteVer, installed.version) > 0 && skippedVer !== remoteVer) {
         const cleanUrl = data.download_url?.startsWith("/")
           ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${data.download_url}`
@@ -83,7 +82,10 @@ export default function UpdateChecker() {
 
         setUpdateInfo({
           version: remoteVer,
-          notes: data.release_notes_ar || `تحديث جديد لتطبيق JOKR KORA v${remoteVer}`,
+          notes:
+            data.release_notes_ar ||
+            data.release_notes ||
+            `تحديث جديد لتطبيق JOKR KORA v${remoteVer}`,
           downloadUrl: cleanUrl,
         });
       }
@@ -144,7 +146,7 @@ export default function UpdateChecker() {
         <h3 style={{ margin: "0 0 6px", fontSize: "18px", fontWeight: 900 }}>
           يتوفر إصدار جديد من JOKR KORA
         </h3>
-        <p style={{ margin: "0 0 14px", fontSize: "13px", color: "var(--text-secondary)" }}>
+        <p style={{ margin: "0 0 14px", fontSize: "13px", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
           {updateInfo.notes}
         </p>
 

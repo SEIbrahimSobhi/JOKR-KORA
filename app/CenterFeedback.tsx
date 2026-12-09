@@ -15,7 +15,7 @@ export default function CenterFeedback({ message, onClose }: CenterFeedbackProps
           <circle className="jk-check-circle" cx="26" cy="26" r="24" />
           <path className="jk-check-mark" d="M15 27l7 7 15-15" />
         </svg>
-        <div style={{ fontSize: "15px", fontWeight: 800, lineHeight: 1.5, color: "var(--text-primary)" }}>
+        <div style={{ fontSize: "15px", fontWeight: 800, lineHeight: 1.45, color: "var(--text-primary)" }}>
           {message}
         </div>
       </div>

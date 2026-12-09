@@ -3,34 +3,33 @@
 import { useEffect, useRef, useState } from "react";
 import { registerPlugin } from "@capacitor/core";
 import {
-  ArrowLeft,
-  ArrowRight,
-  Banknote,
   Ban,
   Bell,
-  CalendarDays,
+  Calendar,
   Camera,
-  Clock3,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Coins,
   Download,
   FileText,
-  Home as HomeIcon,
+  Flame,
+  Globe,
+  Home,
   KeyRound,
-  Languages,
   Lock,
   LogOut,
+  MapPin,
   Moon,
   RefreshCw,
-  Repeat,
-  ShieldCheck,
-  Smartphone,
+  Shield,
   Sun,
   Trash2,
+  Trophy,
   User,
   Users,
-  Volleyball,
 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
-import AppVersionScreen from "./AppVersionScreen";
 import AuthScreen from "./AuthScreen";
 import CenterFeedback from "./CenterFeedback";
 import FriendsScreen from "./FriendsScreen";
@@ -38,67 +37,48 @@ import LegalModal from "./LegalModal";
 import MatchDetailsScreen from "./MatchDetailsScreen";
 import OwnerConsoleScreen from "./OwnerConsoleScreen";
 import PlayerProfileModal from "./PlayerProfileModal";
+import AppVersionScreen from "./AppVersionScreen";
 import { getRealInstalledVersion } from "./UpdateChecker";
 
 const CapApp = registerPlugin<any>("App");
 
-type ScreenName =
-  | "home"
-  | "create"
-  | "friends"
-  | "notifications"
-  | "profile"
-  | "match_details"
-  | "owner"
-  | "version";
-
-function UserAvatar({
-  name,
-  avatarUrl,
-  size = 32,
-}: {
-  name: string;
-  avatarUrl?: string | null;
-  size?: number;
-}) {
+function UserAvatar({ name, avatarUrl, size = 32 }: { name: string; avatarUrl?: string | null; size?: number }) {
   if (avatarUrl) {
     return (
       <img
         src={avatarUrl}
         alt={name}
         className="jk-initials-avatar"
-        style={{ width: `${size}px`, height: `${size}px` }}
+        style={{ width: `${size}px`, height: `${size}px`, minWidth: `${size}px` }}
       />
     );
   }
-  const letter = (name || "U").trim().charAt(0).toUpperCase();
+  const initial = (name || "U").trim().charAt(0).toUpperCase();
   return (
     <span
       className="jk-initials-avatar"
-      style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        fontSize: `${Math.round(size * 0.44)}px`,
-      }}
+      style={{ width: `${size}px`, height: `${size}px`, minWidth: `${size}px`, fontSize: `${Math.round(size * 0.44)}px` }}
     >
-      {letter}
+      {initial}
     </span>
   );
 }
 
-export default function AppShell() {
-  const [lang, setLang] = useState("ar");
-  const [theme, setTheme] = useState("dark");
-  const [initializing, setInitializing] = useState(true);
-  const [sessionUser, setSessionUser] = useState<any>(null);
+export default function JokrKoraApp() {
+  const [lang, setLang] = useState<"ar" | "en">("ar");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [booting, setBooting] = useState(true);
+  const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
-  const [appVersion, setAppVersion] = useState("1.3.0");
+  const [appVer, setAppVer] = useState("1.3.2");
 
-  const [screen, setScreen] = useState<ScreenName>("home");
-  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
+  const [screen, setScreen] = useState<
+    "home" | "friends" | "create" | "match_details" | "notifications" | "profile" | "owner" | "version"
+  >("home");
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [inspectPlayerId, setInspectPlayerId] = useState<string | null>(null);
-  const [pendingInviteMatch, setPendingInviteMatch] = useState<any>(null);
-  const [showLegal, setShowLegal] = useState(false);
+  const [guestInviteMatch, setGuestInviteMatch] = useState<any>(null);
+  const [legalOpen, setLegalOpen] = useState(false);
   const [latestApkUrl, setLatestApkUrl] = useState(
     "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"
   );
@@ -106,151 +86,109 @@ export default function AppShell() {
   const [matches, setMatches] = useState<any[]>([]);
   const [venues, setVenues] = useState<string[]>(["ملعب أبو قلب", "ملعب الجديد"]);
   const [notifications, setNotifications] = useState<any[]>([]);
-  const [inviteCode, setInviteCode] = useState("");
-  const [toast, setToast] = useState("");
+  const [myStats, setMyStats] = useState({ matches: 0, motm: 0, commitment: 100 });
+  const [inviteInput, setInviteInput] = useState("");
+  const [toastMsg, setToastMsg] = useState("");
 
-  // حقول إنشاء الحجز
-  const [title, setTitle] = useState("ماتش الخميس");
-  const [venue, setVenue] = useState("ملعب أبو قلب");
+  // حقول إنشاء حجز
+  const [mTitle, setMTitle] = useState("ماتش الخميس");
+  const [mVenue, setMVenue] = useState("ملعب أبو قلب");
   const [customVenue, setCustomVenue] = useState("");
-  const [customInviteCode, setCustomInviteCode] = useState("");
-  const [totalCost, setTotalCost] = useState("300");
-  const [date, setDate] = useState("2026-12-10");
-  const [time, setTime] = useState("19:00");
-  const [isRecurring, setIsRecurring] = useState(true);
-  const [homeSize, setHomeSize] = useState("6");
-  const [awaySize, setAwaySize] = useState("6");
-  const [visibility, setVisibility] = useState("organizer_only");
-  const [autoPromote, setAutoPromote] = useState(true);
+  const [customToken, setCustomToken] = useState("");
+  const [mCost, setMCost] = useState("300");
+  const [mDate, setMDate] = useState("2026-12-10");
+  const [mTime, setMTime] = useState("19:00");
+  const [mRecurring, setMRecurring] = useState(true);
+  const [mHomeSize, setMHomeSize] = useState("6");
+  const [mAwaySize, setMAwaySize] = useState("6");
+  const [mVisibility] = useState("organizer_only");
+  const [mAutoPromote] = useState(true);
 
-  // حقول الحساب والأمان
-  const [editName, setEditName] = useState("");
-  const [editPosition, setEditPosition] = useState("جوكر");
-  const [editPhone, setEditPhone] = useState("");
-  const [phoneVisible, setPhoneVisible] = useState(false);
-  const [oldPassword, setOldPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
+  // حقول الملف الشخصي وكلمة المرور
+  const [pName, setPName] = useState("");
+  const [pPos, setPPos] = useState("جوكر");
+  const [pPhone, setPPhone] = useState("");
+  const [pPhoneVis, setPPhoneVis] = useState(false);
+  const [oldPass, setOldPass] = useState("");
+  const [newPass, setNewPass] = useState("");
 
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
-
-  // مكدس سجل الشاشات الحقيقي (History Stack) لإيماءات وزر الرجوع في الأندرويد
-  const historyStackRef = useRef<ScreenName[]>(["home"]);
-  const showLegalRef = useRef<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const navStackRef = useRef<string[]>(["home"]);
+  const legalOpenRef = useRef(false);
   const inspectPlayerRef = useRef<string | null>(null);
-  const isArRef = useRef<boolean>(true);
-  const lastBackPressRef = useRef<number>(0);
+  const isArRef = useRef(true);
+  const lastBackPressRef = useRef(0);
 
   const isAr = lang === "ar";
   const isOwner = profile?.role === "owner";
-  const unreadNotifs = notifications.filter((n) => !n.is_read).length;
-
-  useEffect(() => {
-    showLegalRef.current = showLegal;
-  }, [showLegal]);
-
-  useEffect(() => {
-    inspectPlayerRef.current = inspectPlayerId;
-  }, [inspectPlayerId]);
-
-  useEffect(() => {
-    isArRef.current = isAr;
-  }, [isAr]);
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(""), 2300);
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(""), 1150);
   }
 
-  function pushScreen(next: ScreenName) {
-    const stack = historyStackRef.current;
+  function navigateTo(
+    next: "home" | "friends" | "create" | "match_details" | "notifications" | "profile" | "owner" | "version"
+  ) {
+    const stack = navStackRef.current;
     if (stack[stack.length - 1] !== next) {
       stack.push(next);
-      if (typeof window !== "undefined") {
-        window.history.pushState({ jkScreen: next }, "");
-      }
+      window.history.pushState({ jkScreen: next }, "");
     }
     setScreen(next);
   }
 
-  function goBackOneStep() {
+  function handleBackNavigation() {
     if (inspectPlayerRef.current) {
       setInspectPlayerId(null);
       return;
     }
-    if (showLegalRef.current) {
-      setShowLegal(false);
+    if (legalOpenRef.current) {
+      setLegalOpen(false);
       return;
     }
-
-    const stack = historyStackRef.current;
+    const stack = navStackRef.current;
     if (stack.length > 1) {
       stack.pop();
-      const prev = stack[stack.length - 1] || "home";
-      if (prev !== "match_details") setSelectedMatchId(null);
+      const prev = (stack[stack.length - 1] || "home") as any;
+      if (prev !== "match_details") setActiveMatchId(null);
       setScreen(prev);
       return;
     }
-
     const now = Date.now();
     if (now - lastBackPressRef.current < 2000) {
       CapApp?.exitApp?.();
     } else {
       lastBackPressRef.current = now;
-      showToast(
-        isArRef.current
-          ? "اضغط رجوع مرة أخرى للخروج من التطبيق"
-          : "Press back again to exit"
-      );
+      showToast(isArRef.current ? "اضغط رجوع مرة أخرى للخروج من التطبيق" : "Press back again to exit");
     }
   }
 
-  // ربط إيماءات السحب للخلف وزر الرجوع في الأندرويد والمتصفح
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    window.history.replaceState({ jkScreen: "home" }, "");
-
-    const onPopState = () => {
-      goBackOneStep();
-    };
-    window.addEventListener("popstate", onPopState);
-
-    let listenerHandle: any = null;
-    if (CapApp?.addListener) {
-      CapApp.addListener("backButton", () => {
-        goBackOneStep();
-      })
-        .then((h: any) => {
-          listenerHandle = h;
-        })
-        .catch(() => {});
-    }
-
-    return () => {
-      window.removeEventListener("popstate", onPopState);
-      listenerHandle?.remove?.();
-    };
-  }, []);
-
-  async function openInviteTokenDirectly(token: string) {
+  async function processInviteToken(rawToken: string) {
     const sb = getSupabase();
-    if (!sb || !token) return;
-    const { data } = await sb.rpc("claim_match_invite", { p_token: token.trim() });
-    const found = Array.isArray(data) ? data[0] : data;
-    if (found?.id) {
+    if (!sb || !rawToken) return;
+    let token = rawToken.trim();
+    if (token.includes("invite=")) token = token.split("invite=")[1].split("&")[0];
+    if (token.includes("code=")) token = token.split("code=")[1].split("&")[0];
+    if (!token) return;
+
+    const { data } = await sb.rpc("claim_match_invite", { p_token: token });
+    const row = Array.isArray(data) ? data[0] : data;
+    if (row?.id) {
       localStorage.removeItem("jk-pending-invite");
-      setPendingInviteMatch(null);
-      setSelectedMatchId(found.id);
-      pushScreen("match_details");
+      setGuestInviteMatch(null);
+      setActiveMatchId(row.id);
+      navigateTo("match_details");
     }
   }
 
-  async function loadUserData(user: any) {
+  async function loadUserWorkspace(currentUser: any) {
     const sb = getSupabase();
-    if (!sb || !user) return;
+    if (!sb || !currentUser) return;
 
-    const [profRes, venueRes, matchRes, notifRes] = await Promise.all([
-      sb.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+    const [profRes, venRes, matchRes, notifRes, startCountRes, allPartRes, motmRes] = await Promise.all([
+      sb.from("profiles").select("*").eq("id", currentUser.id).maybeSingle(),
       sb.from("venues").select("name").eq("is_active", true),
       sb
         .from("matches")
@@ -262,143 +200,69 @@ export default function AppShell() {
       sb
         .from("notifications")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", currentUser.id)
         .order("created_at", { ascending: false })
         .limit(25),
+      sb
+        .from("participants")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", currentUser.id)
+        .eq("status", "starter"),
+      sb.from("participants").select("id", { count: "exact", head: true }).eq("user_id", currentUser.id),
+      sb
+        .from("motm_votes")
+        .select("match_id", { count: "exact", head: true })
+        .eq("candidate_user_id", currentUser.id),
     ]);
 
     if (profRes.data) {
       setProfile(profRes.data);
-      setEditName(profRes.data.display_name || "");
-      setEditPosition(profRes.data.position || "جوكر");
-      setEditPhone(profRes.data.phone || "");
-      setPhoneVisible(Boolean(profRes.data.phone_visible));
+      setPName(profRes.data.display_name || "");
+      setPPos(profRes.data.position || "جوكر");
+      setPPhone(profRes.data.phone || "");
+      setPPhoneVis(Boolean(profRes.data.phone_visible));
       if (profRes.data.preferred_language) setLang(profRes.data.preferred_language);
       if (profRes.data.theme) setTheme(profRes.data.theme);
     }
 
-    if (venueRes.data && venueRes.data.length > 0) {
-      setVenues(
-        Array.from(
-          new Set([
-            "ملعب أبو قلب",
-            "ملعب الجديد",
-            ...venueRes.data.map((v: any) => v.name),
-          ])
-        )
-      );
+    if (venRes.data && venRes.data.length > 0) {
+      setVenues(Array.from(new Set(["ملعب أبو قلب", "ملعب الجديد", ...venRes.data.map((v: any) => v.name)])));
     }
-
     if (matchRes.data) setMatches(matchRes.data);
     if (notifRes.data) setNotifications(notifRes.data);
 
-    const savedInvite = localStorage.getItem("jk-pending-invite");
-    if (savedInvite) {
-      await openInviteTokenDirectly(savedInvite);
-    }
+    const sCnt = startCountRes.count || 0;
+    const totalCnt = allPartRes.count || 0;
+    const commitRate = totalCnt > 0 ? Math.round((sCnt / totalCnt) * 100) : 100;
+    setMyStats({
+      matches: sCnt,
+      motm: motmRes.count || 0,
+      commitment: commitRate,
+    });
+
+    const pending = localStorage.getItem("jk-pending-invite");
+    if (pending) await processInviteToken(pending);
   }
-
-  useEffect(() => {
-    const savedLang = localStorage.getItem("jk-lang");
-    const savedTheme = localStorage.getItem("jk-theme");
-    if (savedLang) setLang(savedLang);
-    if (savedTheme) setTheme(savedTheme);
-
-    getRealInstalledVersion().then((info) => setAppVersion(info.version));
-
-    const sb = getSupabase();
-
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const urlInvite = params.get("invite") || params.get("code");
-      if (urlInvite) {
-        const cleanToken = urlInvite.trim();
-        localStorage.setItem("jk-pending-invite", cleanToken);
-
-        const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
-        if (!isNative) {
-          window.location.href = `jokrkora://invite?code=${encodeURIComponent(cleanToken)}`;
-        }
-
-        sb?.rpc("claim_match_invite", { p_token: cleanToken }).then(({ data }) => {
-          const found = Array.isArray(data) ? data[0] : data;
-          if (found) setPendingInviteMatch(found);
-        });
-      }
-    }
-
-    sb?.from("app_releases")
-      .select("download_url")
-      .eq("active", true)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.download_url) {
-          const fixedUrl = data.download_url.startsWith("/")
-            ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${data.download_url}`
-            : data.download_url;
-          setLatestApkUrl(fixedUrl);
-        }
-      });
-
-    if (!sb) {
-      setInitializing(false);
-      return;
-    }
-
-    sb.auth.getSession().then(async ({ data: { session } }) => {
-      const u = session?.user ?? null;
-      setSessionUser(u);
-      if (u) await loadUserData(u);
-      setInitializing(false);
-    });
-
-    const { data: listener } = sb.auth.onAuthStateChange(async (_event, session) => {
-      const u = session?.user ?? null;
-      setSessionUser(u);
-      if (u) {
-        await loadUserData(u);
-      } else {
-        setProfile(null);
-        setMatches([]);
-        setNotifications([]);
-        historyStackRef.current = ["home"];
-        setScreen("home");
-      }
-    });
-
-    return () => {
-      listener.subscription.unsubscribe();
-    };
-  }, []);
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     const sb = getSupabase();
-    if (!file || !sb || !sessionUser) return;
-
+    if (!file || !sb || !user) return;
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = async () => {
         const canvas = document.createElement("canvas");
-        const maxSide = 220;
-        const scale = Math.min(maxSide / img.width, maxSide / img.height, 1);
+        const scale = Math.min(220 / img.width, 220 / img.height, 1);
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext("2d");
         ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-
-        const { error } = await sb
-          .from("profiles")
-          .update({ avatar_url: dataUrl })
-          .eq("id", sessionUser.id);
-
+        const { error } = await sb.from("profiles").update({ avatar_url: dataUrl }).eq("id", user.id);
         if (!error) {
           showToast(isAr ? "تم تحديث صورتك الشخصية" : "Photo updated");
-          loadUserData(sessionUser);
+          loadUserWorkspace(user);
         }
       };
       img.src = reader.result as string;
@@ -408,146 +272,233 @@ export default function AppShell() {
 
   async function handleRemoveAvatar() {
     const sb = getSupabase();
-    if (!sb || !sessionUser) return;
-    await sb.from("profiles").update({ avatar_url: null }).eq("id", sessionUser.id);
+    if (!sb || !user) return;
+    await sb.from("profiles").update({ avatar_url: null }).eq("id", user.id);
     showToast(isAr ? "تم حذف الصورة الشخصية" : "Photo removed");
-    loadUserData(sessionUser);
+    loadUserWorkspace(user);
   }
 
   async function handleCreateMatch(e: React.FormEvent) {
     e.preventDefault();
     const sb = getSupabase();
-    if (!sb || !sessionUser) return;
+    if (!sb || !user) return;
 
-    const finalVenue = venue === "__custom__" ? customVenue.trim() : venue;
+    const finalVenue = mVenue === "__custom__" ? customVenue.trim() : mVenue;
     if (!finalVenue) {
       showToast(isAr ? "اكتب اسم الملعب" : "Enter stadium name");
       return;
     }
-
-    if (venue === "__custom__") {
-      await sb.from("venues").insert({ name: finalVenue, created_by: sessionUser.id });
+    if (mVenue === "__custom__") {
+      await sb.from("venues").insert({ name: finalVenue, created_by: user.id });
     }
 
-    const startsAt = new Date(`${date}T${time}:00`);
-    if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() <= Date.now()) {
+    const dt = new Date(`${mDate}T${mTime}:00`);
+    if (Number.isNaN(dt.getTime()) || dt.getTime() <= Date.now()) {
       showToast(isAr ? "اختر موعدًا في المستقبل" : "Choose a future date");
       return;
     }
 
-    const dayName = startsAt.toLocaleDateString("ar-EG", { weekday: "long" });
-    const insertPayload: any = {
-      organizer_id: sessionUser.id,
-      title: title.trim(),
+    const dayStr = dt.toLocaleDateString("ar-EG", { weekday: "long" });
+    const payload: any = {
+      organizer_id: user.id,
+      title: mTitle.trim(),
       venue_name: finalVenue,
-      starts_at: startsAt.toISOString(),
-      day_of_week: dayName,
-      is_recurring: isRecurring,
-      total_cost: Number(totalCost) || 0,
-      home_team_size: Number(homeSize),
-      away_team_size: Number(awaySize),
-      visibility,
-      waitlist_auto_promote: autoPromote,
-      registration_deadline: new Date(startsAt.getTime() - 30 * 60 * 1000).toISOString(),
+      starts_at: dt.toISOString(),
+      day_of_week: dayStr,
+      is_recurring: mRecurring,
+      total_cost: Number(mCost) || 0,
+      home_team_size: Number(mHomeSize),
+      away_team_size: Number(mAwaySize),
+      visibility: mVisibility,
+      waitlist_auto_promote: mAutoPromote,
+      registration_deadline: new Date(dt.getTime() - 30 * 60 * 1000).toISOString(),
     };
+    if (customToken.trim()) payload.invite_token = customToken.trim();
 
-    if (customInviteCode.trim()) {
-      insertPayload.invite_token = customInviteCode.trim();
-    }
-
-    const { data, error } = await sb
-      .from("matches")
-      .insert(insertPayload)
-      .select("id")
-      .single();
-
+    const { data, error } = await sb.from("matches").insert(payload).select("id").single();
     if (error) {
       showToast(error.message);
       return;
     }
-
     showToast(isAr ? "تم إنشاء الحجز بنجاح!" : "Match created!");
-    setCustomInviteCode("");
-    await loadUserData(sessionUser);
+    setCustomToken("");
+    await loadUserWorkspace(user);
     if (data?.id) {
-      setSelectedMatchId(data.id);
-      pushScreen("match_details");
+      setActiveMatchId(data.id);
+      navigateTo("match_details");
     } else {
-      pushScreen("home");
+      navigateTo("home");
     }
   }
 
-  async function handleJoinByCode(e: React.FormEvent) {
+  async function handleClaimInvite(e: React.FormEvent) {
     e.preventDefault();
     const sb = getSupabase();
-    if (!sb || !inviteCode.trim()) return;
+    if (!sb || !inviteInput.trim()) return;
+    let token = inviteInput.trim();
+    if (token.includes("invite=")) token = token.split("invite=")[1].split("&")[0];
+    if (token.includes("code=")) token = token.split("code=")[1].split("&")[0];
 
-    let raw = inviteCode.trim();
-    if (raw.includes("invite=")) raw = raw.split("invite=")[1].split("&")[0];
-    if (raw.includes("code=")) raw = raw.split("code=")[1].split("&")[0];
-
-    const { data, error } = await sb.rpc("claim_match_invite", { p_token: raw });
-    const found = Array.isArray(data) ? data[0] : data;
-    if (error || !found) {
+    const { data, error } = await sb.rpc("claim_match_invite", { p_token: token });
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row) {
       showToast(isAr ? "رابط أو كود الدعوة غير صحيح" : "Invalid invite");
       return;
     }
-
-    setInviteCode("");
-    await loadUserData(sessionUser);
-    setSelectedMatchId(found.id);
-    pushScreen("match_details");
+    setInviteInput("");
+    await loadUserWorkspace(user);
+    setActiveMatchId(row.id);
+    navigateTo("match_details");
   }
 
-  async function handleChangePassword(e: React.FormEvent) {
+  async function handlePasswordChange(e: React.FormEvent) {
     e.preventDefault();
     const sb = getSupabase();
-    if (!sb || !sessionUser?.email) return;
-
-    if (!oldPassword) {
+    if (!sb || !user?.email) return;
+    if (!oldPass) {
       showToast(isAr ? "اكتب كلمة المرور القديمة أولًا" : "Enter old password");
       return;
     }
-    if (newPassword.length < 6) {
+    if (newPass.length < 6) {
       showToast(isAr ? "كلمة المرور الجديدة 6 أحرف على الأقل" : "Min 6 chars");
       return;
     }
-
-    const { error: verifyErr } = await sb.auth.signInWithPassword({
-      email: sessionUser.email,
-      password: oldPassword,
-    });
-
+    const { error: verifyErr } = await sb.auth.signInWithPassword({ email: user.email, password: oldPass });
     if (verifyErr) {
       showToast(isAr ? "كلمة المرور القديمة غير صحيحة!" : "Incorrect old password!");
       return;
     }
-
-    const { error } = await sb.auth.updateUser({ password: newPassword });
+    const { error } = await sb.auth.updateUser({ password: newPass });
     if (error) {
       showToast(error.message);
       return;
     }
-    setOldPassword("");
-    setNewPassword("");
+    setOldPass("");
+    setNewPass("");
     showToast(isAr ? "تم تغيير كلمة المرور بنجاح" : "Password updated");
   }
 
-  if (initializing) {
+  useEffect(() => {
+    legalOpenRef.current = legalOpen;
+  }, [legalOpen]);
+  useEffect(() => {
+    inspectPlayerRef.current = inspectPlayerId;
+  }, [inspectPlayerId]);
+  useEffect(() => {
+    isArRef.current = isAr;
+  }, [isAr]);
+
+  useEffect(() => {
+    window.history.replaceState({ jkScreen: "home" }, "");
+    const onPop = () => handleBackNavigation();
+    window.addEventListener("popstate", onPop);
+
+    let backListener: any = null;
+    let urlListener: any = null;
+
+    if (CapApp?.addListener) {
+      CapApp.addListener("backButton", () => handleBackNavigation())
+        .then((l: any) => {
+          backListener = l;
+        })
+        .catch(() => {});
+
+      CapApp.addListener("appUrlOpen", (event: any) => {
+        if (event?.url) {
+          localStorage.setItem("jk-pending-invite", event.url);
+          processInviteToken(event.url);
+        }
+      })
+        .then((l: any) => {
+          urlListener = l;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      backListener?.remove?.();
+      urlListener?.remove?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const savedLang = localStorage.getItem("jk-lang") as "ar" | "en" | null;
+    const savedTheme = localStorage.getItem("jk-theme") as "dark" | "light" | null;
+    if (savedLang) setLang(savedLang);
+    if (savedTheme) setTheme(savedTheme);
+    getRealInstalledVersion().then((v) => setAppVer(v.version));
+
+    const sb = getSupabase();
+
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = params.get("invite") || params.get("code");
+    if (inviteCode) {
+      const clean = inviteCode.trim();
+      localStorage.setItem("jk-pending-invite", clean);
+      sb?.rpc("claim_match_invite", { p_token: clean }).then(({ data }: any) => {
+        const row = Array.isArray(data) ? data[0] : data;
+        if (row) setGuestInviteMatch(row);
+      });
+    }
+
+    sb?.from("app_releases")
+      .select("download_url")
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }: any) => {
+        if (data?.download_url) {
+          setLatestApkUrl(
+            data.download_url.startsWith("/")
+              ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${data.download_url}`
+              : data.download_url
+          );
+        }
+      });
+
+    if (!sb) {
+      setBooting(false);
+      return;
+    }
+
+    sb.auth.getSession().then(async ({ data: { session } }: any) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      if (u) await loadUserWorkspace(u);
+      setBooting(false);
+    });
+
+    const { data: authSub } = sb.auth.onAuthStateChange(async (_event: any, session: any) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      if (u) {
+        await loadUserWorkspace(u);
+      } else {
+        setProfile(null);
+        setMatches([]);
+        setNotifications([]);
+        navStackRef.current = ["home"];
+        setScreen("home");
+      }
+    });
+
+    return () => authSub.subscription.unsubscribe();
+  }, []);
+
+  if (booting) {
     return (
       <main className={theme === "light" ? "jk-app light" : "jk-app"} dir={isAr ? "rtl" : "ltr"}>
         <div style={{ margin: "auto", textAlign: "center" }}>
-          <Volleyball size={44} color="#10b981" />
+          <Trophy size={44} color="#10b981" />
           <p style={{ marginTop: "10px", fontWeight: 700 }}>JOKR KORA</p>
         </div>
       </main>
     );
   }
 
-  if (
-    sessionUser &&
-    (profile?.account_status === "banned" || profile?.account_status === "suspended")
-  ) {
+  if (user && (profile?.account_status === "banned" || profile?.account_status === "suspended")) {
     return (
       <main className="jk-app" dir={isAr ? "rtl" : "ltr"}>
         <div className="jk-screen" style={{ margin: "auto", maxWidth: "440px" }}>
@@ -555,12 +506,8 @@ export default function AppShell() {
             <Ban size={44} color="#ef4444" style={{ marginBottom: "10px" }} />
             <h2 style={{ margin: "0 0 8px" }}>
               {profile.account_status === "banned"
-                ? isAr
-                  ? "تم حظر حسابك نهائيًا"
-                  : "Account Banned"
-                : isAr
-                ? "تم إيقاف حسابك مؤقتًا"
-                : "Account Suspended"}
+                ? isAr ? "تم حظر حسابك نهائيًا" : "Account Banned"
+                : isAr ? "تم إيقاف حسابك مؤقتًا" : "Account Suspended"}
             </h2>
             <p className="jk-screen-subtitle" style={{ marginBottom: "16px" }}>
               {profile.ban_reason || (isAr ? "لمخالفة قواعد التطبيق." : "Policy violation.")}
@@ -580,21 +527,38 @@ export default function AppShell() {
     );
   }
 
-  if (!sessionUser) {
+  // واجهة زوار الويب المحسّنة + رسالة تحميل التطبيق
+  if (!user) {
     return (
       <main className={theme === "light" ? "jk-app light" : "jk-app"} dir={isAr ? "rtl" : "ltr"}>
-        <CenterFeedback message={toast} onClose={() => setToast("")} />
+        <CenterFeedback message={toastMsg} onClose={() => setToastMsg("")} />
 
-        {pendingInviteMatch && (
-          <div style={{ maxWidth: "460px", margin: "16px auto 0", padding: "0 16px" }}>
-            <div className="jk-hero-banner" style={{ marginBottom: 0 }}>
-              <span className="jk-badge">{isAr ? "دعوة خاصة لمباراة" : "Private Match Invite"}</span>
-              <h3 style={{ margin: "8px 0 4px" }}>{pendingInviteMatch.title}</h3>
-              <p className="jk-screen-subtitle" style={{ marginBottom: "12px" }}>
-                {pendingInviteMatch.venue_name} ·{" "}
+        <div style={{ maxWidth: "460px", margin: "16px auto 0", padding: "0 16px" }}>
+          {guestInviteMatch ? (
+            <div className="jk-hero-banner" style={{ marginBottom: "12px" }}>
+              <div className="jk-match-top">
+                <span className="jk-badge">
+                  ⚽ {isAr ? "دعوة خاصة لمباراة" : "Private Match Invite"}
+                </span>
+                <span className="jk-badge">#{guestInviteMatch.invite_token}</span>
+              </div>
+              <h3 style={{ margin: "8px 0 6px", fontSize: "20px", fontWeight: 900 }}>
+                {guestInviteMatch.title}
+              </h3>
+              <div className="jk-meta-row" style={{ marginBottom: "10px" }}>
+                <span className="jk-meta-item">
+                  <MapPin size={14} color="#10b981" /> {guestInviteMatch.venue_name}
+                </span>
+                {guestInviteMatch.starts_at && (
+                  <span className="jk-meta-item">
+                    <Calendar size={14} /> {new Date(guestInviteMatch.starts_at).toLocaleDateString("en-CA")}
+                  </span>
+                )}
+              </div>
+              <p className="jk-screen-subtitle" style={{ marginBottom: "12px", lineHeight: 1.6 }}>
                 {isAr
-                  ? "حمّل التطبيق الآن، وبعد الدخول سيُفتح الحجز تلقائيًا"
-                  : "Download the app now; after login the match opens automatically"}
+                  ? "حمّل تطبيق JOKR KORA للأندرويد للانضمام السريع للمباراة والشات، أو سجّل الدخول بالأسفل."
+                  : "Download JOKR KORA Android app to join and chat, or sign in below."}
               </p>
               <a
                 href={latestApkUrl}
@@ -603,11 +567,43 @@ export default function AppShell() {
                 className="jk-btn jk-btn-primary jk-btn-full"
                 style={{ textDecoration: "none" }}
               >
-                <Download size={16} /> {isAr ? "تحميل تطبيق JOKR KORA (APK)" : "Download App (APK)"}
+                <Download size={16} />{" "}
+                {isAr ? "تحميل تطبيق JOKR KORA للأندرويد (APK)" : "Download JOKR KORA App (APK)"}
               </a>
             </div>
-          </div>
-        )}
+          ) : (
+            <div
+              className="jk-card"
+              style={{
+                marginBottom: "12px",
+                borderColor: "rgba(16, 185, 129, 0.35)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+                padding: "12px 14px",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "13px", fontWeight: 900, color: "var(--accent-bright)" }}>
+                  {isAr ? "تطبيق JOKR KORA للأندرويد" : "JOKR KORA Android App"}
+                </div>
+                <div style={{ fontSize: "11.5px", color: "var(--text-secondary)" }}>
+                  {isAr ? "تجربة أسرع وإشعارات فورية للمباريات" : "Faster experience & live alerts"}
+                </div>
+              </div>
+              <a
+                href={latestApkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="jk-btn jk-btn-primary jk-btn-sm"
+                style={{ textDecoration: "none", flexShrink: 0 }}
+              >
+                <Download size={14} /> {isAr ? "تنزيل التطبيق" : "Download"}
+              </a>
+            </div>
+          )}
+        </div>
 
         <AuthScreen
           isAr={isAr}
@@ -623,10 +619,10 @@ export default function AppShell() {
             localStorage.setItem("jk-theme", next);
           }}
           onAuthenticated={() => {
-            getSupabase()?.auth.getUser().then(({ data }) => {
+            getSupabase()?.auth.getUser().then(({ data }: any) => {
               if (data.user) {
-                setSessionUser(data.user);
-                loadUserData(data.user);
+                setUser(data.user);
+                loadUserWorkspace(data.user);
               }
             });
           }}
@@ -636,23 +632,19 @@ export default function AppShell() {
     );
   }
 
-  const displayName = profile?.display_name || sessionUser.email?.split("@")[0] || "لاعب";
-  const selectedDayPreview = date
-    ? new Date(`${date}T12:00:00`).toLocaleDateString(isAr ? "ar-EG" : "en-US", { weekday: "long" })
+  const displayName = profile?.display_name || user.email?.split("@")[0] || "لاعب";
+  const computedDay = mDate
+    ? new Date(`${mDate}T12:00:00`).toLocaleDateString(isAr ? "ar-EG" : "en-US", { weekday: "long" })
     : "";
-  const previewTotalPlayers = Math.max(1, Number(homeSize || 6) + Number(awaySize || 6));
-  const previewPerPlayer = Number(totalCost) > 0 ? Math.ceil(Number(totalCost) / previewTotalPlayers) : 0;
+  const totalSlots = Math.max(1, Number(mHomeSize || 6) + Number(mAwaySize || 6));
+  const estPerPlayer = Number(mCost) > 0 ? Math.ceil(Number(mCost) / totalSlots) : 0;
 
   return (
     <main className={theme === "light" ? "jk-app light" : "jk-app"} dir={isAr ? "rtl" : "ltr"}>
       <header className="jk-appbar">
-        <div
-          className="jk-brand"
-          onClick={() => pushScreen("home")}
-          style={{ cursor: "pointer" }}
-        >
+        <div className="jk-brand" onClick={() => navigateTo("home")} style={{ cursor: "pointer" }}>
           <div className="jk-brand-icon">
-            <Volleyball size={22} />
+            <Trophy size={22} />
           </div>
           <div>
             <div className="jk-brand-title" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -663,7 +655,7 @@ export default function AppShell() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  pushScreen("version");
+                  navigateTo("version");
                 }}
                 style={{
                   fontSize: "10px",
@@ -676,80 +668,71 @@ export default function AppShell() {
                   cursor: "pointer",
                 }}
               >
-                v{appVersion}
+                v{appVer}
               </button>
             </div>
             <span className="jk-brand-sub">
               {isOwner
-                ? isAr
-                  ? "حساب المالك · إبراهيم صبحي"
-                  : "Owner · Ibrahim Sobhy"
-                : isAr
-                ? "إدارة المباريات والفرق"
-                : "Match & Squad Manager"}
+                ? isAr ? "حساب المالك · إبراهيم صبحي" : "Owner · Ibrahim Sobhy"
+                : isAr ? "إدارة المباريات والفرق" : "Match & Squad Manager"}
             </span>
           </div>
         </div>
 
-        <button type="button" className="jk-user-pill" onClick={() => pushScreen("profile")}>
+        <button type="button" className="jk-user-pill" onClick={() => navigateTo("profile")}>
           <UserAvatar name={displayName} avatarUrl={profile?.avatar_url} size={28} />
           <span>{displayName}</span>
         </button>
       </header>
 
-      {/* رسالة التأكيد المتحركة في منتصف الشاشة */}
-      <CenterFeedback message={toast} onClose={() => setToast("")} />
+      <CenterFeedback message={toastMsg} onClose={() => setToastMsg("")} />
 
-      {/* نافذة بطاقة اللاعب */}
       {inspectPlayerId && (
         <PlayerProfileModal
           userId={inspectPlayerId}
-          currentUserId={sessionUser.id}
+          currentUserId={user.id}
           isAr={isAr}
           onClose={() => setInspectPlayerId(null)}
           onNotify={showToast}
         />
       )}
 
-      {showLegal && <LegalModal isAr={isAr} onClose={() => setShowLegal(false)} />}
+      {legalOpen && <LegalModal isAr={isAr} onClose={() => setLegalOpen(false)} />}
 
       <div className="jk-shell-body">
         <aside className="jk-side-nav">
           <button
             type="button"
             className={`jk-side-btn ${screen === "home" || screen === "match_details" ? "active" : ""}`}
-            onClick={() => pushScreen("home")}
+            onClick={() => navigateTo("home")}
           >
-            <HomeIcon size={18} />
+            <Home size={18} />
             <span>{isAr ? "الرئيسية" : "Home"}</span>
           </button>
-
           <button
             type="button"
             className={`jk-side-btn ${screen === "friends" ? "active" : ""}`}
-            onClick={() => pushScreen("friends")}
+            onClick={() => navigateTo("friends")}
           >
             <Users size={18} />
             <span>{isAr ? "أصدقائي" : "Friends"}</span>
           </button>
-
           <button
             type="button"
             className={`jk-side-btn ${screen === "notifications" ? "active" : ""}`}
-            onClick={() => pushScreen("notifications")}
+            onClick={() => navigateTo("notifications")}
           >
             <Bell size={18} />
             <span>
-              {isAr ? "الإشعارات" : "Notifications"} {unreadNotifs > 0 ? `(${unreadNotifs})` : ""}
+              {isAr ? "الإشعارات" : "Notifications"} {unreadCount > 0 ? `(${unreadCount})` : ""}
             </span>
           </button>
-
           <button
             type="button"
             className={`jk-side-btn ${
               screen === "profile" || screen === "owner" || screen === "version" ? "active" : ""
             }`}
-            onClick={() => pushScreen("profile")}
+            onClick={() => navigateTo("profile")}
           >
             <User size={18} />
             <span>{isAr ? "حسابي" : "Profile"}</span>
@@ -769,11 +752,11 @@ export default function AppShell() {
                   : "Your private bookings and invited matches."}
               </p>
 
-              <form onSubmit={handleJoinByCode} style={{ display: "flex", gap: "8px" }}>
+              <form onSubmit={handleClaimInvite} style={{ display: "flex", gap: "8px" }}>
                 <input
                   className="jk-input"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
+                  value={inviteInput}
+                  onChange={(e) => setInviteInput(e.target.value)}
                   placeholder={isAr ? "الصق رابط الدعوة أو الكود البسيط (مثل kora-482)..." : "Paste link or code..."}
                 />
                 <button type="submit" className="jk-btn jk-btn-primary">
@@ -786,11 +769,7 @@ export default function AppShell() {
               <h3 className="jk-screen-title" style={{ fontSize: "17px" }}>
                 {isAr ? "مبارياتي والدعوات الخاصة" : "My Matches & Invites"}
               </h3>
-              <button
-                type="button"
-                className="jk-btn jk-btn-primary jk-btn-sm"
-                onClick={() => pushScreen("create")}
-              >
+              <button type="button" className="jk-btn jk-btn-primary jk-btn-sm" onClick={() => navigateTo("create")}>
                 + {isAr ? "حجز جديد" : "New Match"}
               </button>
             </div>
@@ -798,84 +777,64 @@ export default function AppShell() {
             {matches.length === 0 ? (
               <div className="jk-card" style={{ textAlign: "center", padding: "28px 16px" }}>
                 <p className="jk-screen-subtitle" style={{ marginBottom: "14px" }}>
-                  {isAr
-                    ? "لا توجد حجوزات خاصة بك حاليًا. أنشئ حجزًا أو الصق رابط الدعوة."
-                    : "No bookings yet."}
+                  {isAr ? "لا توجد حجوزات خاصة بك حاليًا. أنشئ حجزًا أو الصق رابط الدعوة." : "No bookings yet."}
                 </p>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-primary"
-                  onClick={() => pushScreen("create")}
-                >
+                <button type="button" className="jk-btn jk-btn-primary" onClick={() => navigateTo("create")}>
                   {isAr ? "إنشاء حجز الآن" : "Create Match"}
                 </button>
               </div>
             ) : (
               <div className="jk-matches-grid">
                 {matches.map((m) => {
-                  const capacity = m.home_team_size + m.away_team_size;
-                  const joined = m.participants?.[0]?.count || 0;
-                  const d = new Date(m.starts_at);
-                  const dayTxt =
-                    m.day_of_week ||
-                    d.toLocaleDateString(isAr ? "ar-EG" : "en-US", { weekday: "long" });
+                  const cap = m.home_team_size + m.away_team_size;
+                  const count = m.participants?.[0]?.count || 0;
+                  const dt = new Date(m.starts_at);
+                  const dName = m.day_of_week || dt.toLocaleDateString(isAr ? "ar-EG" : "en-US", { weekday: "long" });
 
                   return (
                     <div key={m.id} className="jk-match-card" style={{ marginBottom: 0 }}>
                       <div className="jk-match-top">
                         <span className={`jk-badge ${m.status !== "open" ? "full" : ""}`}>
-                          {m.status === "open"
-                            ? isAr
-                              ? "مفتوح"
-                              : "Open"
-                            : isAr
-                            ? "مغلق"
-                            : "Closed"}
+                          {m.status === "open" ? (isAr ? "مفتوح" : "Open") : isAr ? "مغلق" : "Closed"}
                         </span>
                         <span className="jk-badge">
-                          <Repeat size={11} />{" "}
-                          {m.is_recurring ? (isAr ? `ثابت · ${dayTxt}` : "Fixed") : dayTxt}
+                          <Flame size={11} /> {m.is_recurring ? (isAr ? `ثابت · ${dName}` : "Fixed") : dName}
                         </span>
                       </div>
 
                       <h4 className="jk-match-title">{m.title}</h4>
-
                       <div className="jk-meta-row">
                         <span className="jk-meta-item">
-                          <Volleyball size={14} color="#10b981" /> {m.venue_name}
+                          <MapPin size={14} color="#10b981" /> {m.venue_name}
                         </span>
                         <span className="jk-meta-item">
-                          <CalendarDays size={14} /> {d.toLocaleDateString("en-CA")}
+                          <Calendar size={14} /> {dt.toLocaleDateString("en-CA")}
                         </span>
                         <span className="jk-meta-item">
-                          <Clock3 size={14} />{" "}
-                          {d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
+                          <Clock size={14} /> {dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
                         </span>
                       </div>
 
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px" }}>
                         <span>
-                          {joined} / {capacity} {isAr ? "لاعب" : "players"}
+                          {count} / {cap} {isAr ? "لاعب" : "players"}
                         </span>
-                        <b>{Math.round((joined / capacity) * 100)}%</b>
+                        <b>{Math.round((count / Math.max(1, cap)) * 100)}%</b>
                       </div>
                       <div className="jk-progress-bar">
-                        <div
-                          className="jk-progress-fill"
-                          style={{ width: `${Math.min(100, (joined / capacity) * 100)}%` }}
-                        />
+                        <div className="jk-progress-fill" style={{ width: `${Math.min(100, (count / Math.max(1, cap)) * 100)}%` }} />
                       </div>
 
                       <button
                         type="button"
                         className="jk-btn jk-btn-secondary jk-btn-full"
                         onClick={() => {
-                          setSelectedMatchId(m.id);
-                          pushScreen("match_details");
+                          setActiveMatchId(m.id);
+                          navigateTo("match_details");
                         }}
                       >
                         {isAr ? "فتح الحجز والتسجيل والشات" : "Open Match & Chat"}
-                        {isAr ? <ArrowLeft size={16} /> : <ArrowRight size={16} />}
+                        {isAr ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
                       </button>
                     </div>
                   );
@@ -887,10 +846,10 @@ export default function AppShell() {
 
         {screen === "friends" && (
           <FriendsScreen
-            currentUserId={sessionUser.id}
+            currentUserId={user.id}
             myMatches={matches}
             isAr={isAr}
-            onOpenPlayer={(uid) => setInspectPlayerId(uid)}
+            onOpenPlayer={(id) => setInspectPlayerId(id)}
             onNotify={showToast}
           />
         )}
@@ -898,8 +857,8 @@ export default function AppShell() {
         {screen === "create" && (
           <div className="jk-screen">
             <div className="jk-screen-header">
-              <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={goBackOneStep}>
-                {isAr ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
+              <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={handleBackNavigation}>
+                {isAr ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
                 {isAr ? "رجوع" : "Back"}
               </button>
               <h2 className="jk-screen-title">{isAr ? "إنشاء حجز جديد" : "Create Match"}</h2>
@@ -908,12 +867,12 @@ export default function AppShell() {
             <form className="jk-card" onSubmit={handleCreateMatch}>
               <div className="jk-field">
                 <label className="jk-label">{isAr ? "اسم المباراة" : "Match Title"}</label>
-                <input className="jk-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
+                <input className="jk-input" value={mTitle} onChange={(e) => setMTitle(e.target.value)} required />
               </div>
 
               <div className="jk-field">
                 <label className="jk-label">{isAr ? "اختيار الملعب" : "Stadium"}</label>
-                <select className="jk-select" value={venue} onChange={(e) => setVenue(e.target.value)}>
+                <select className="jk-select" value={mVenue} onChange={(e) => setMVenue(e.target.value)}>
                   {venues.map((v) => (
                     <option key={v} value={v}>
                       {v}
@@ -923,38 +882,41 @@ export default function AppShell() {
                 </select>
               </div>
 
-              {venue === "__custom__" && (
+              {mVenue === "__custom__" && (
                 <div className="jk-field">
                   <label className="jk-label">{isAr ? "اسم الملعب الجديد" : "New Stadium"}</label>
-                  <input className="jk-input" value={customVenue} onChange={(e) => setCustomVenue(e.target.value)} required />
+                  <input
+                    className="jk-input"
+                    value={customVenue}
+                    onChange={(e) => setCustomVenue(e.target.value)}
+                    required
+                  />
                 </div>
               )}
 
               <div className="jk-row-2">
                 <div className="jk-field">
-                  <label className="jk-label">
-                    {isAr ? `التاريخ (${selectedDayPreview})` : `Date (${selectedDayPreview})`}
-                  </label>
-                  <input className="jk-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+                  <label className="jk-label">{isAr ? `التاريخ (${computedDay})` : `Date (${computedDay})`}</label>
+                  <input className="jk-input" type="date" value={mDate} onChange={(e) => setMDate(e.target.value)} required />
                 </div>
                 <div className="jk-field">
                   <label className="jk-label">{isAr ? "وقت البداية" : "Start Time"}</label>
-                  <input className="jk-input" type="time" value={time} onChange={(e) => setTime(e.target.value)} required />
+                  <input className="jk-input" type="time" value={mTime} onChange={(e) => setMTime(e.target.value)} required />
                 </div>
               </div>
 
               <div className="jk-row-2">
                 <div className="jk-field">
                   <label className="jk-label">
-                    <Banknote size={13} style={{ verticalAlign: "middle" }} />{" "}
+                    <Coins size={13} style={{ verticalAlign: "middle" }} />{" "}
                     {isAr ? "مبلغ الملعب بالكامل (ج.م)" : "Total Pitch Fee"}
                   </label>
                   <input
                     className="jk-input"
                     type="number"
                     min={0}
-                    value={totalCost}
-                    onChange={(e) => setTotalCost(e.target.value)}
+                    value={mCost}
+                    onChange={(e) => setMCost(e.target.value)}
                     placeholder="300"
                   />
                 </div>
@@ -964,7 +926,7 @@ export default function AppShell() {
                     className="jk-input"
                     style={{ display: "flex", alignItems: "center", fontWeight: 800, color: "var(--accent-bright)" }}
                   >
-                    {previewPerPlayer} {isAr ? "ج.م" : "EGP"}
+                    {estPerPlayer} {isAr ? "ج.م" : "EGP"}
                   </div>
                 </div>
               </div>
@@ -972,11 +934,27 @@ export default function AppShell() {
               <div className="jk-row-2">
                 <div className="jk-field">
                   <label className="jk-label">{isAr ? "عدد الفريق الأول" : "Home Size"}</label>
-                  <input className="jk-input" type="number" min={1} max={30} value={homeSize} onChange={(e) => setHomeSize(e.target.value)} required />
+                  <input
+                    className="jk-input"
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={mHomeSize}
+                    onChange={(e) => setMHomeSize(e.target.value)}
+                    required
+                  />
                 </div>
                 <div className="jk-field">
                   <label className="jk-label">{isAr ? "عدد الفريق الثاني" : "Away Size"}</label>
-                  <input className="jk-input" type="number" min={1} max={30} value={awaySize} onChange={(e) => setAwaySize(e.target.value)} required />
+                  <input
+                    className="jk-input"
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={mAwaySize}
+                    onChange={(e) => setMAwaySize(e.target.value)}
+                    required
+                  />
                 </div>
               </div>
 
@@ -985,8 +963,8 @@ export default function AppShell() {
                   <label className="jk-label">{isAr ? "نوع الحجز" : "Schedule"}</label>
                   <select
                     className="jk-select"
-                    value={isRecurring ? "fixed" : "once"}
-                    onChange={(e) => setIsRecurring(e.target.value === "fixed")}
+                    value={mRecurring ? "fixed" : "once"}
+                    onChange={(e) => setMRecurring(e.target.value === "fixed")}
                   >
                     <option value="fixed">{isAr ? "ثابت أسبوعيًا" : "Fixed Weekly"}</option>
                     <option value="once">{isAr ? "مرة واحدة" : "One-Time"}</option>
@@ -996,8 +974,8 @@ export default function AppShell() {
                   <label className="jk-label">{isAr ? "كود دعوة مخصص (اختياري)" : "Custom Code"}</label>
                   <input
                     className="jk-input"
-                    value={customInviteCode}
-                    onChange={(e) => setCustomInviteCode(e.target.value)}
+                    value={customToken}
+                    onChange={(e) => setCustomToken(e.target.value)}
                     placeholder="ibrahim-7"
                   />
                 </div>
@@ -1010,17 +988,17 @@ export default function AppShell() {
           </div>
         )}
 
-        {screen === "match_details" && selectedMatchId && (
+        {screen === "match_details" && activeMatchId && (
           <MatchDetailsScreen
-            matchId={selectedMatchId}
-            currentUserId={sessionUser.id}
+            matchId={activeMatchId}
+            currentUserId={user.id}
             currentUserName={displayName}
             isOwner={isOwner}
             isAr={isAr}
-            onBack={goBackOneStep}
-            onOpenPlayer={(uid) => setInspectPlayerId(uid)}
+            onBack={handleBackNavigation}
+            onOpenPlayer={(id) => setInspectPlayerId(id)}
             onNotify={showToast}
-            onRefresh={() => loadUserData(sessionUser)}
+            onRefresh={() => loadUserWorkspace(user)}
           />
         )}
 
@@ -1028,15 +1006,12 @@ export default function AppShell() {
           <div className="jk-screen">
             <div className="jk-screen-header">
               <h2 className="jk-screen-title">{isAr ? "الإشعارات والتنبيهات" : "Notifications"}</h2>
-              {unreadNotifs > 0 && (
+              {unreadCount > 0 && (
                 <button
                   type="button"
                   className="jk-btn jk-btn-secondary jk-btn-sm"
                   onClick={async () => {
-                    await getSupabase()
-                      ?.from("notifications")
-                      .update({ is_read: true })
-                      .eq("user_id", sessionUser.id);
+                    await getSupabase()?.from("notifications").update({ is_read: true }).eq("user_id", user.id);
                     setNotifications(notifications.map((n) => ({ ...n, is_read: true })));
                   }}
                 >
@@ -1054,7 +1029,7 @@ export default function AppShell() {
                 <div
                   key={n.id}
                   className="jk-card"
-                  style={{ borderColor: !n.is_read ? "var(--accent)" : "var(--border-color)" }}
+                  style={{ borderColor: n.is_read ? "var(--border-color)" : "var(--accent)" }}
                 >
                   <div style={{ fontWeight: 800, fontSize: "14px", color: "var(--accent-bright)" }}>
                     {isAr ? n.title_ar : n.title_en}
@@ -1076,21 +1051,24 @@ export default function AppShell() {
                 type="button"
                 className="jk-badge"
                 style={{ border: "none", cursor: "pointer" }}
-                onClick={() => pushScreen("version")}
+                onClick={() => navigateTo("version")}
               >
-                <Smartphone size={13} /> v{appVersion} · {isAr ? "تفاصيل الإصدار" : "Version"}
+                <Shield size={13} /> v{appVer} · {isAr ? "تفاصيل الإصدار" : "Version"}
               </button>
             </div>
 
+            {/* بطاقة اللاعب + ملخص الإحصائيات */}
             <div className="jk-card">
               <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "14px" }}>
                 <UserAvatar name={displayName} avatarUrl={profile?.avatar_url} size={58} />
                 <div style={{ flex: 1 }}>
-                  <h3 style={{ margin: 0, fontSize: "17px" }}>{displayName}</h3>
-                  <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>{sessionUser.email}</span>
+                  <h3 style={{ margin: 0, fontSize: "17px" }}>
+                    {displayName} {myStats.motm > 0 ? "👑" : ""}
+                  </h3>
+                  <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>{user.email}</span>
                   <div style={{ display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" }}>
                     <input
-                      ref={avatarInputRef}
+                      ref={fileInputRef}
                       type="file"
                       accept="image/*"
                       style={{ display: "none" }}
@@ -1099,16 +1077,12 @@ export default function AppShell() {
                     <button
                       type="button"
                       className="jk-btn jk-btn-secondary jk-btn-sm"
-                      onClick={() => avatarInputRef.current?.click()}
+                      onClick={() => fileInputRef.current?.click()}
                     >
                       <Camera size={14} /> {isAr ? "تغيير / إضافة صورة" : "Upload Photo"}
                     </button>
                     {profile?.avatar_url && (
-                      <button
-                        type="button"
-                        className="jk-btn jk-btn-danger jk-btn-sm"
-                        onClick={handleRemoveAvatar}
-                      >
+                      <button type="button" className="jk-btn jk-btn-danger jk-btn-sm" onClick={handleRemoveAvatar}>
                         <Trash2 size={14} /> {isAr ? "حذف الصورة" : "Remove Photo"}
                       </button>
                     )}
@@ -1116,13 +1090,68 @@ export default function AppShell() {
                 </div>
               </div>
 
-              {isOwner && (
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-primary jk-btn-full"
-                  onClick={() => pushScreen("owner")}
+              {/* ملخص إحصائيات اللاعب */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: "8px",
+                  marginBottom: isOwner ? "14px" : 0,
+                }}
+              >
+                <div
+                  style={{
+                    padding: "10px 6px",
+                    borderRadius: "12px",
+                    background: "var(--bg-primary)",
+                    textAlign: "center",
+                    border: "1px solid var(--border-color)",
+                  }}
                 >
-                  <ShieldCheck size={18} />
+                  <div style={{ fontSize: "18px", fontWeight: 900, color: "var(--accent-bright)" }}>
+                    {myStats.matches}
+                  </div>
+                  <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                    {isAr ? "مبارياتي" : "Matches"}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    padding: "10px 6px",
+                    borderRadius: "12px",
+                    background: "var(--bg-primary)",
+                    textAlign: "center",
+                    border: "1px solid var(--border-color)",
+                  }}
+                >
+                  <div style={{ fontSize: "18px", fontWeight: 900, color: "#fbbf24" }}>
+                    👑 {myStats.motm}
+                  </div>
+                  <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                    {isAr ? "رجل المباراة" : "MOTM"}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    padding: "10px 6px",
+                    borderRadius: "12px",
+                    background: "var(--bg-primary)",
+                    textAlign: "center",
+                    border: "1px solid var(--border-color)",
+                  }}
+                >
+                  <div style={{ fontSize: "18px", fontWeight: 900, color: "#34d399" }}>
+                    {myStats.commitment}%
+                  </div>
+                  <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                    {isAr ? "نسبة الالتزام" : "Commitment"}
+                  </div>
+                </div>
+              </div>
+
+              {isOwner && (
+                <button type="button" className="jk-btn jk-btn-primary jk-btn-full" onClick={() => navigateTo("owner")}>
+                  <Flame size={18} />
                   {isAr ? "فتح لوحة تحكم المالك ومراقبة النشاط" : "Open Owner Console"}
                 </button>
               )}
@@ -1134,29 +1163,29 @@ export default function AppShell() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const sb = getSupabase();
-                  const { error } = await sb!
+                  const { error } = await sb
                     .from("profiles")
                     .update({
-                      display_name: editName.trim(),
-                      position: editPosition,
-                      phone: editPhone.trim() || null,
-                      phone_visible: phoneVisible,
+                      display_name: pName.trim(),
+                      position: pPos,
+                      phone: pPhone.trim() || null,
+                      phone_visible: pPhoneVis,
                     })
-                    .eq("id", sessionUser.id);
+                    .eq("id", user.id);
                   if (!error) {
                     showToast(isAr ? "تم حفظ إعدادات الحساب" : "Saved");
-                    loadUserData(sessionUser);
+                    loadUserWorkspace(user);
                   }
                 }}
               >
                 <h4 style={{ margin: "0 0 12px" }}>{isAr ? "البيانات الشخصية" : "Personal Info"}</h4>
                 <div className="jk-field">
                   <label className="jk-label">{isAr ? "الاسم الظاهر" : "Display Name"}</label>
-                  <input className="jk-input" value={editName} onChange={(e) => setEditName(e.target.value)} required />
+                  <input className="jk-input" value={pName} onChange={(e) => setPName(e.target.value)} required />
                 </div>
                 <div className="jk-field">
                   <label className="jk-label">{isAr ? "مركز اللعب المفضل" : "Favorite Position"}</label>
-                  <select className="jk-select" value={editPosition} onChange={(e) => setEditPosition(e.target.value)}>
+                  <select className="jk-select" value={pPos} onChange={(e) => setPPos(e.target.value)}>
                     <option value="جوكر">جوكر (شامل)</option>
                     <option value="مهاجم">مهاجم</option>
                     <option value="صانع ألعاب">صانع ألعاب / وسط</option>
@@ -1166,7 +1195,12 @@ export default function AppShell() {
                 </div>
                 <div className="jk-field">
                   <label className="jk-label">{isAr ? "رقم الهاتف (اختياري)" : "Phone"}</label>
-                  <input className="jk-input" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="01xxxxxxxxx" />
+                  <input
+                    className="jk-input"
+                    value={pPhone}
+                    onChange={(e) => setPPhone(e.target.value)}
+                    placeholder="01xxxxxxxxx"
+                  />
                 </div>
                 <button type="submit" className="jk-btn jk-btn-secondary jk-btn-full">
                   {isAr ? "حفظ البيانات" : "Save Info"}
@@ -1174,7 +1208,7 @@ export default function AppShell() {
               </form>
 
               <div>
-                <form className="jk-card" onSubmit={handleChangePassword}>
+                <form className="jk-card" onSubmit={handlePasswordChange}>
                   <h4 style={{ margin: "0 0 10px" }}>
                     <Lock size={15} style={{ verticalAlign: "middle" }} />{" "}
                     {isAr ? "الأمان وتغيير كلمة المرور" : "Security & Password"}
@@ -1183,8 +1217,8 @@ export default function AppShell() {
                     <input
                       className="jk-input"
                       type="password"
-                      value={oldPassword}
-                      onChange={(e) => setOldPassword(e.target.value)}
+                      value={oldPass}
+                      onChange={(e) => setOldPass(e.target.value)}
                       placeholder={isAr ? "كلمة المرور القديمة..." : "Current password..."}
                       required
                     />
@@ -1193,8 +1227,8 @@ export default function AppShell() {
                     <input
                       className="jk-input"
                       type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
+                      value={newPass}
+                      onChange={(e) => setNewPass(e.target.value)}
                       placeholder={isAr ? "كلمة المرور الجديدة..." : "New password..."}
                       required
                     />
@@ -1207,7 +1241,7 @@ export default function AppShell() {
                 <div className="jk-card">
                   <div className="jk-list-row">
                     <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <Languages size={17} /> {isAr ? "اللغة" : "Language"}
+                      <Globe size={17} /> {isAr ? "اللغة" : "Language"}
                     </span>
                     <button
                       type="button"
@@ -1216,7 +1250,7 @@ export default function AppShell() {
                         const next = isAr ? "en" : "ar";
                         setLang(next);
                         localStorage.setItem("jk-lang", next);
-                        await getSupabase()?.from("profiles").update({ preferred_language: next }).eq("id", sessionUser.id);
+                        await getSupabase()?.from("profiles").update({ preferred_language: next }).eq("id", user.id);
                       }}
                     >
                       {isAr ? "العربية (EN)" : "English (AR)"}
@@ -1235,7 +1269,7 @@ export default function AppShell() {
                         const next = theme === "dark" ? "light" : "dark";
                         setTheme(next);
                         localStorage.setItem("jk-theme", next);
-                        await getSupabase()?.from("profiles").update({ theme: next }).eq("id", sessionUser.id);
+                        await getSupabase()?.from("profiles").update({ theme: next }).eq("id", user.id);
                       }}
                     >
                       {theme === "dark" ? (isAr ? "داكن" : "Dark") : isAr ? "فاتح" : "Light"}
@@ -1246,19 +1280,16 @@ export default function AppShell() {
                     type="button"
                     className="jk-btn jk-btn-secondary jk-btn-full"
                     style={{ marginTop: "6px" }}
-                    onClick={() => pushScreen("version")}
+                    onClick={() => navigateTo("version")}
                   >
-                    <RefreshCw size={15} />{" "}
-                    {isAr
-                      ? `إصدار التطبيق وسجل التحديثات (v${appVersion})`
-                      : `App Version (v${appVersion})`}
+                    <RefreshCw size={15} /> {isAr ? `إصدار التطبيق وسجل التحديثات (v${appVer})` : `App Version (v${appVer})`}
                   </button>
 
                   <button
                     type="button"
                     className="jk-btn jk-btn-secondary jk-btn-full"
                     style={{ marginTop: "8px" }}
-                    onClick={() => setShowLegal(true)}
+                    onClick={() => setLegalOpen(true)}
                   >
                     <FileText size={15} /> {isAr ? "سياسة الخصوصية وشروط الاستخدام" : "Privacy & Terms"}
                   </button>
@@ -1291,50 +1322,46 @@ export default function AppShell() {
         )}
 
         {screen === "version" && (
-          <AppVersionScreen isAr={isAr} onBack={goBackOneStep} onNotify={showToast} />
+          <AppVersionScreen isAr={isAr} onBack={handleBackNavigation} onNotify={showToast} />
         )}
 
         {screen === "owner" && isOwner && (
-          <OwnerConsoleScreen isAr={isAr} onBack={goBackOneStep} onNotify={showToast} />
+          <OwnerConsoleScreen isAr={isAr} onBack={handleBackNavigation} onNotify={showToast} />
         )}
       </div>
 
-      {/* الشريط السفلي المحدّث: الرئيسية | أصدقائي | الإشعارات | حسابي */}
       <nav className="jk-bottom-nav">
         <button
           type="button"
           className={`jk-nav-item ${screen === "home" || screen === "match_details" ? "active" : ""}`}
-          onClick={() => pushScreen("home")}
+          onClick={() => navigateTo("home")}
         >
-          <HomeIcon size={20} />
+          <Home size={20} />
           <span>{isAr ? "الرئيسية" : "Home"}</span>
         </button>
-
         <button
           type="button"
           className={`jk-nav-item ${screen === "friends" ? "active" : ""}`}
-          onClick={() => pushScreen("friends")}
+          onClick={() => navigateTo("friends")}
         >
           <Users size={20} />
           <span>{isAr ? "أصدقائي" : "Friends"}</span>
         </button>
-
         <button
           type="button"
           className={`jk-nav-item ${screen === "notifications" ? "active" : ""}`}
-          onClick={() => pushScreen("notifications")}
+          onClick={() => navigateTo("notifications")}
         >
           <Bell size={20} />
-          {unreadNotifs > 0 && <span className="jk-nav-dot" />}
+          {unreadCount > 0 && <span className="jk-nav-dot" />}
           <span>{isAr ? "الإشعارات" : "Alerts"}</span>
         </button>
-
         <button
           type="button"
           className={`jk-nav-item ${
             screen === "profile" || screen === "owner" || screen === "version" ? "active" : ""
           }`}
-          onClick={() => pushScreen("profile")}
+          onClick={() => navigateTo("profile")}
         >
           <User size={20} />
           <span>{isAr ? "حسابي" : "Profile"}</span>

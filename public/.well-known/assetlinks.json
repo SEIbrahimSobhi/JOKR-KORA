@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.jokrkora.app",
+      "sha256_cert_fingerprints": ["8E:EA:F3:D6:C7:D5:68:15:27:EF:60:C5:36:D6:93:55:F8:C0:9C:2B:EA:25:E1:92:6B:27:80:04:E2:0C:0F:42"]
+    }
+  }
+]
