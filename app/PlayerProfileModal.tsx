@@ -9,7 +9,7 @@ interface PlayerProfileModalProps {
   currentUserId: string;
   isAr: boolean;
   onClose: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, type?: "success" | "error") => void;
 }
 
 export default function PlayerProfileModal({
@@ -99,6 +99,10 @@ export default function PlayerProfileModal({
     onNotify(next ? (isAr ? "تم تعيين الصديق كمفضل ⭐" : "Marked as favorite") : (isAr ? "تمت الإزالة من المفضلين" : "Unfavorited"));
   }
 
+  const noShows = Number(profile?.no_shows_count || 0);
+  const totalCommitted = matchesCount + noShows;
+  const commitment = totalCommitted > 0 ? Math.max(0, Math.round((matchesCount / totalCommitted) * 100)) : 100;
+
   return (
     <div
       style={{
@@ -163,25 +167,34 @@ export default function PlayerProfileModal({
               )}
             </div>
 
-            {profile.bio && (
-              <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: "6px 0 12px" }}>
-                {profile.bio}
-              </p>
-            )}
-
-            <div className="jk-row-2" style={{ margin: "12px 0 16px" }}>
-              <div className="jk-card" style={{ marginBottom: 0, padding: "10px", background: "var(--bg-primary)" }}>
-                <div style={{ fontSize: "20px", fontWeight: 900, color: "var(--accent-bright)" }}>{matchesCount}</div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, 1fr)",
+                gap: "8px",
+                margin: "12px 0 16px",
+              }}
+            >
+              <div className="jk-card" style={{ marginBottom: 0, padding: "10px 6px", background: "var(--bg-primary)" }}>
+                <div style={{ fontSize: "18px", fontWeight: 900, color: "var(--accent-bright)" }}>{matchesCount}</div>
                 <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                  {isAr ? "مباراة مسجلة" : "Matches"}
+                  {isAr ? "مباريات" : "Matches"}
                 </div>
               </div>
-              <div className="jk-card" style={{ marginBottom: 0, padding: "10px", background: "var(--bg-primary)" }}>
-                <div style={{ fontSize: "20px", fontWeight: 900, color: "#fbbf24" }}>
-                  <Trophy size={16} style={{ verticalAlign: "middle" }} /> {motmCount}
+              <div className="jk-card" style={{ marginBottom: 0, padding: "10px 6px", background: "var(--bg-primary)" }}>
+                <div style={{ fontSize: "18px", fontWeight: 900, color: "#fbbf24" }}>
+                  <Trophy size={14} style={{ verticalAlign: "middle" }} /> {motmCount}
                 </div>
                 <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                  {isAr ? "أصوات رجل المباراة" : "MOTM Votes"}
+                  {isAr ? "رجل المباراة" : "MOTM"}
+                </div>
+              </div>
+              <div className="jk-card" style={{ marginBottom: 0, padding: "10px 6px", background: "var(--bg-primary)" }}>
+                <div style={{ fontSize: "18px", fontWeight: 900, color: commitment >= 80 ? "#34d399" : "#ef4444" }}>
+                  {commitment}%
+                </div>
+                <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                  {isAr ? "الالتزام" : "Commit"}
                 </div>
               </div>
             </div>

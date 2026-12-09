@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { registerPlugin } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import {
   Ban,
   Bell,
@@ -70,7 +71,7 @@ export default function JokrKoraApp() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
-  const [appVer, setAppVer] = useState("1.3.2");
+  const [appVer, setAppVer] = useState("1.3.3");
 
   const [screen, setScreen] = useState<
     "home" | "friends" | "create" | "match_details" | "notifications" | "profile" | "owner" | "version"
@@ -89,6 +90,7 @@ export default function JokrKoraApp() {
   const [myStats, setMyStats] = useState({ matches: 0, motm: 0, commitment: 100 });
   const [inviteInput, setInviteInput] = useState("");
   const [toastMsg, setToastMsg] = useState("");
+  const [toastType, setToastType] = useState<"success" | "error">("success");
 
   // حقول إنشاء حجز
   const [mTitle, setMTitle] = useState("ماتش الخميس");
@@ -123,9 +125,10 @@ export default function JokrKoraApp() {
   const isOwner = profile?.role === "owner";
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-  function showToast(msg: string) {
+  function showToast(msg: string, type: "success" | "error" = "success") {
+    setToastType(type);
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(""), 1150);
+    setTimeout(() => setToastMsg(""), 1400);
   }
 
   function navigateTo(
@@ -233,7 +236,9 @@ export default function JokrKoraApp() {
 
     const sCnt = startCountRes.count || 0;
     const totalCnt = allPartRes.count || 0;
-    const commitRate = totalCnt > 0 ? Math.round((sCnt / totalCnt) * 100) : 100;
+    const noShowCnt = Number(profRes.data?.no_shows_count || 0);
+    const denom = Math.max(totalCnt, sCnt + noShowCnt);
+    const commitRate = denom > 0 ? Math.max(0, Math.round((sCnt / denom) * 100)) : 100;
     setMyStats({
       matches: sCnt,
       motm: motmRes.count || 0,
@@ -487,6 +492,65 @@ export default function JokrKoraApp() {
     return () => authSub.subscription.unsubscribe();
   }, []);
 
+
+  useEffect(() => {
+    const sb = getSupabase();
+    if (!sb || !user?.id) return;
+
+    LocalNotifications.requestPermissions().catch(() => {});
+    LocalNotifications.createChannel({
+      id: "jokr_kora_alerts",
+      name: "JOKR KORA Alerts",
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+    }).catch(() => {});
+
+    const notifChan = sb
+      .channel(`user_notifs_${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${user.id}` },
+        async (payload: any) => {
+          const n = payload.new;
+          if (!n) return;
+          setNotifications((prev) => [n, ...prev]);
+          const title = isArRef.current ? n.title_ar : n.title_en;
+          const body = isArRef.current ? n.body_ar : n.body_en;
+
+          try {
+            const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(880, ctx.currentTime);
+            gain.gain.setValueAtTime(0.08, ctx.currentTime);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.14);
+          } catch {}
+
+          LocalNotifications.schedule({
+            notifications: [
+              {
+                id: Math.floor(Math.random() * 1000000),
+                title: title || "JOKR KORA",
+                body: body || "",
+                channelId: "jokr_kora_alerts",
+                schedule: { at: new Date(Date.now() + 200) },
+              },
+            ],
+          }).catch(() => {});
+        }
+      )
+      .subscribe();
+
+    return () => {
+      sb.removeChannel(notifChan);
+    };
+  }, [user?.id]);
+
   if (booting) {
     return (
       <main className={theme === "light" ? "jk-app light" : "jk-app"} dir={isAr ? "rtl" : "ltr"}>
@@ -531,7 +595,7 @@ export default function JokrKoraApp() {
   if (!user) {
     return (
       <main className={theme === "light" ? "jk-app light" : "jk-app"} dir={isAr ? "rtl" : "ltr"}>
-        <CenterFeedback message={toastMsg} onClose={() => setToastMsg("")} />
+        <CenterFeedback message={toastMsg} type={toastType} onClose={() => setToastMsg("")} />
 
         <div style={{ maxWidth: "460px", margin: "16px auto 0", padding: "0 16px" }}>
           {guestInviteMatch ? (
@@ -685,7 +749,7 @@ export default function JokrKoraApp() {
         </button>
       </header>
 
-      <CenterFeedback message={toastMsg} onClose={() => setToastMsg("")} />
+      <CenterFeedback message={toastMsg} type={toastType} onClose={() => setToastMsg("")} />
 
       {inspectPlayerId && (
         <PlayerProfileModal
@@ -996,6 +1060,7 @@ export default function JokrKoraApp() {
             isOwner={isOwner}
             isAr={isAr}
             onBack={handleBackNavigation}
+            onOpenMatch={(newId) => { setActiveMatchId(newId); loadUserWorkspace(user); }}
             onOpenPlayer={(id) => setInspectPlayerId(id)}
             onNotify={showToast}
             onRefresh={() => loadUserWorkspace(user)}

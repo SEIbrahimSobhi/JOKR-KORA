@@ -2,28 +2,37 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  BarChart2,
+  Bell,
+  BellOff,
   Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Coins,
+  Edit3,
   Flame,
   Link2,
   Lock,
   MapPin,
+  MoreVertical,
   Pin,
+  Repeat,
+  Reply,
   Send,
   Settings,
   Share2,
   Shield,
   Shuffle,
   Smile,
+  Star,
   Trash2,
   Trophy,
   Unlock,
   UserPlus,
   Users,
+  UserX,
   X,
 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
@@ -35,8 +44,9 @@ interface MatchDetailsScreenProps {
   isOwner: boolean;
   isAr: boolean;
   onBack: () => void;
+  onOpenMatch?: (newMatchId: string) => void;
   onOpenPlayer: (userId: string) => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, type?: "success" | "error") => void;
   onRefresh: () => void;
 }
 
@@ -58,6 +68,7 @@ export default function MatchDetailsScreen({
   isOwner,
   isAr,
   onBack,
+  onOpenMatch,
   onOpenPlayer,
   onNotify,
   onRefresh,
@@ -66,10 +77,26 @@ export default function MatchDetailsScreen({
   const [chatOpen, setChatOpen] = useState(false);
   const [chatAdminOpen, setChatAdminOpen] = useState(false);
   const [stickerOpen, setStickerOpen] = useState(false);
+  const [pollModalOpen, setPollModalOpen] = useState(false);
   const [friendPickerOpen, setFriendPickerOpen] = useState(false);
   const [myFriends, setMyFriends] = useState<any[]>([]);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
-  const [confirmDeleteMsgId, setConfirmDeleteMsgId] = useState<string | null>(null);
+  const [onlineCount, setOnlineCount] = useState(1);
+  const [isChatMuted, setIsChatMuted] = useState(false);
+
+  // حالات التفاعل مع الرسائل (القائمة + السحب للرد + التعديل + الاستطلاع + المنشن)
+  const [activeMsgMenu, setActiveMsgMenu] = useState<any>(null);
+  const [replyingTo, setReplyingTo] = useState<any>(null);
+  const [editingMsg, setEditingMsg] = useState<any>(null);
+  const [swipingMsgId, setSwipingMsgId] = useState<string | null>(null);
+  const [swipeDeltaX, setSwipeDeltaX] = useState(0);
+  const touchStartRef = useRef<{ x: number; y: number; msg: any } | null>(null);
+
+  const [pollQuestion, setPollQuestion] = useState("");
+  const [pollOpt1, setPollOpt1] = useState("أه طبعًا ✅");
+  const [pollOpt2, setPollOpt2] = useState("لأ صعب ❌");
+  const [pollOpt3, setPollOpt3] = useState("");
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
 
   const [match, setMatch] = useState<any>(null);
   const [participants, setParticipants] = useState<any[]>([]);
@@ -81,6 +108,11 @@ export default function MatchDetailsScreen({
 
   const [msgText, setMsgText] = useState("");
   const [pinText, setPinText] = useState("");
+
+  // النتيجة النهائية (ريال مدريد vs برشلونة)
+  const [scoreModalOpen, setScoreModalOpen] = useState(false);
+  const [homeScoreInput, setHomeScoreInput] = useState("0");
+  const [awayScoreInput, setAwayScoreInput] = useState("0");
 
   const [editTitle, setEditTitle] = useState("");
   const [editVenue, setEditVenue] = useState("");
@@ -97,8 +129,15 @@ export default function MatchDetailsScreen({
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const typingChanRef = useRef<any>(null);
   const typingTimeoutRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setIsChatMuted(localStorage.getItem(`jk-mute-chat-${matchId}`) === "1");
+    }
+  }, [matchId]);
 
   async function loadAll(silent = false) {
     const sb = getSupabase();
@@ -130,6 +169,8 @@ export default function MatchDetailsScreen({
         setEditVenue(mRes.data.venue_name);
         setEditCost(String(mRes.data.total_cost || 0));
         setPinText(mRes.data.pinned_message || "");
+        setHomeScoreInput(String(mRes.data.home_score ?? 0));
+        setAwayScoreInput(String(mRes.data.away_score ?? 0));
         const d = new Date(mRes.data.starts_at);
         setEditDate(d.toLocaleDateString("en-CA"));
         setEditTime(d.toTimeString().slice(0, 5));
@@ -213,7 +254,10 @@ export default function MatchDetailsScreen({
       )
       .subscribe();
 
-    const typingChan = sb.channel(`typing_${matchId}`);
+    const typingChan = sb.channel(`typing_${matchId}`, {
+      config: { presence: { key: currentUserId } },
+    });
+
     typingChan
       .on("broadcast", { event: "typing" }, ({ payload }: any) => {
         if (payload?.name && payload.userId !== currentUserId) {
@@ -223,7 +267,15 @@ export default function MatchDetailsScreen({
           }, 2500);
         }
       })
-      .subscribe();
+      .on("presence", { event: "sync" }, () => {
+        const state = typingChan.presenceState();
+        setOnlineCount(Math.max(1, Object.keys(state).length));
+      })
+      .subscribe(async (status: string) => {
+        if (status === "SUBSCRIBED") {
+          await typingChan.track({ userId: currentUserId, name: currentUserName });
+        }
+      });
 
     typingChanRef.current = typingChan;
 
@@ -237,7 +289,7 @@ export default function MatchDetailsScreen({
     if (chatOpen) {
       chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, chatOpen]);
+  }, [messages.length, chatOpen]);
 
   if (loading || !match) {
     return (
@@ -269,8 +321,8 @@ export default function MatchDetailsScreen({
   const dayLabel =
     match.day_of_week || kickoffDate.toLocaleDateString(isAr ? "ar-EG" : "en-US", { weekday: "long" });
   const inviteUrl = `https://jokr-kora.vercel.app/?invite=${match.invite_token}`;
+  const hasFinalScore = match.home_score !== null && match.home_score !== undefined && match.away_score !== null && match.away_score !== undefined;
 
-  // حساب الفائز بلقب رجل المباراة لإظهار التاج الذهبي
   let motmWinnerId: string | null = null;
   if (votes.length > 0) {
     const counts: Record<string, number> = {};
@@ -313,7 +365,7 @@ export default function MatchDetailsScreen({
     const { data, error } = await sb.rpc("register_for_match", { p_match_id: matchId });
     if (error || !data?.ok) {
       setBusy(false);
-      onNotify(data?.error || error?.message || (isAr ? "تعذر التسجيل" : "Failed"));
+      onNotify(data?.error || error?.message || (isAr ? "تعذر التسجيل" : "Failed"), "error");
       await loadAll(true);
       return;
     }
@@ -323,7 +375,8 @@ export default function MatchDetailsScreen({
     onNotify(
       data.status === "starter"
         ? isAr ? "تم تأكيد حجز مكانك في القائمة الأساسية!" : "Confirmed in primary squad!"
-        : isAr ? "العدد مكتمل — تم تسجيلك في قائمة الانتظار" : "Match full — added to waitlist"
+        : isAr ? "العدد مكتمل — تم تسجيلك في قائمة الانتظار" : "Match full — added to waitlist",
+      "success"
     );
   }
 
@@ -334,13 +387,13 @@ export default function MatchDetailsScreen({
     const { data, error } = await sb.rpc("withdraw_from_match", { p_match_id: matchId });
     if (error || !data?.ok) {
       setBusy(false);
-      onNotify(data?.error || error?.message || (isAr ? "تعذر تنفيذ الاعتذار" : "Withdraw failed"));
+      onNotify(data?.error || error?.message || (isAr ? "تعذر تنفيذ الاعتذار" : "Withdraw failed"), "error");
       return;
     }
     await loadAll(true);
     onRefresh();
     setBusy(false);
-    onNotify(isAr ? "تم تسجيل اعتذارك عن الحضور" : "Withdrawn");
+    onNotify(isAr ? "تم تسجيل اعتذارك عن الحضور" : "Withdrawn", "success");
   }
 
   async function handleToggleCheckIn() {
@@ -366,7 +419,7 @@ export default function MatchDetailsScreen({
       p_target_user_id: friendUserId,
     });
     if (error || !data?.ok) {
-      onNotify(data?.error || error?.message || (isAr ? "تعذرت الإضافة" : "Failed"));
+      onNotify(data?.error || error?.message || (isAr ? "تعذرت الإضافة" : "Failed"), "error");
       return;
     }
     await loadAll(true);
@@ -378,10 +431,40 @@ export default function MatchDetailsScreen({
     );
   }
 
+  async function handleRepeatNextWeek() {
+    const sb = getSupabase();
+    if (!sb) return;
+    setBusy(true);
+    const { data, error } = await sb.rpc("repeat_match_next_week", { p_match_id: matchId });
+    setBusy(false);
+    if (error || !data?.ok) {
+      onNotify(data?.error || error?.message || (isAr ? "تعذر تكرار الحجز" : "Failed"), "error");
+      return;
+    }
+    onRefresh();
+    onNotify(isAr ? "تم فتح حجز الأسبوع القادم بقائمة لاعبين جديدة!" : "Next week match created!");
+    if (data.new_match_id && onOpenMatch) {
+      onOpenMatch(data.new_match_id);
+    }
+  }
+
+  async function handleSaveScore(e: React.FormEvent) {
+    e.preventDefault();
+    const sb = getSupabase();
+    if (!sb) return;
+    const h = Math.max(0, parseInt(homeScoreInput, 10) || 0);
+    const a = Math.max(0, parseInt(awayScoreInput, 10) || 0);
+    await sb.from("matches").update({ home_score: h, away_score: a }).eq("id", matchId);
+    setScoreModalOpen(false);
+    onNotify(isAr ? `تم حفظ النتيجة: ريال مدريد ${h} - ${a} برشلونة` : "Score saved");
+    loadAll(true);
+    onRefresh();
+  }
+
   async function splitTeams(mode: "smart" | "random") {
     const sb = getSupabase();
     if (!sb || starters.length < 2) {
-      onNotify(isAr ? "يجب وجود لاعبين على الأقل لتقسيم التشكيلة" : "Need at least 2 starters");
+      onNotify(isAr ? "يجب وجود لاعبين على الأقل لتقسيم التشكيلة" : "Need at least 2 starters", "error");
       return;
     }
     const list = [...starters];
@@ -408,8 +491,8 @@ export default function MatchDetailsScreen({
     );
     onNotify(
       mode === "random"
-        ? isAr ? "تم تقسيم الفريقين عشوائيًا!" : "Teams shuffled randomly!"
-        : isAr ? "تم تقسيم الفريقين بتوازن حسب البرنامج!" : "Teams balanced automatically!"
+        ? isAr ? "تم تقسيم ريال مدريد وبرشلونة عشوائيًا!" : "Teams shuffled randomly!"
+        : isAr ? "تم تقسيم ريال مدريد وبرشلونة بتوازن!" : "Teams balanced automatically!"
     );
     loadAll(true);
   }
@@ -447,35 +530,116 @@ export default function MatchDetailsScreen({
     loadAll(true);
   }
 
+  function handleMsgInputChange(val: string) {
+    setMsgText(val);
+    const matchAt = val.match(/@([^\s@]*)$/);
+    if (matchAt) {
+      setMentionQuery(matchAt[1].toLowerCase());
+    } else {
+      setMentionQuery(null);
+    }
+
+    if (typingChanRef.current && !typingTimeoutRef.current) {
+      typingChanRef.current.send({
+        type: "broadcast",
+        event: "typing",
+        payload: { userId: currentUserId, name: currentUserName },
+      });
+      typingTimeoutRef.current = setTimeout(() => {
+        typingTimeoutRef.current = null;
+      }, 1500);
+    }
+  }
+
+  function applyMention(playerName: string) {
+    setMsgText((prev) => prev.replace(/@([^\s@]*)$/, `@${playerName} `));
+    setMentionQuery(null);
+    inputRef.current?.focus();
+  }
+
   async function sendMessage(e?: React.FormEvent, sticker?: (typeof STICKERS)[0]) {
     if (e) e.preventDefault();
     const sb = getSupabase();
     if (!sb || (!sticker && !msgText.trim())) return;
+
+    // حفظ التعديل على رسالة قائمة
+    if (editingMsg && !sticker) {
+      const { error } = await sb
+        .from("match_messages")
+        .update({ content: msgText.trim(), is_edited: true })
+        .eq("id", editingMsg.id);
+      if (!error) {
+        setEditingMsg(null);
+        setMsgText("");
+        onNotify(isAr ? "تم تعديل الرسالة" : "Edited");
+        loadAll(true);
+      }
+      return;
+    }
+
+    const cleanContent = sticker ? (isAr ? sticker.ar : sticker.en) : msgText.trim();
     const { error } = await sb.from("match_messages").insert({
       match_id: matchId,
       sender_id: currentUserId,
-      content: sticker ? (isAr ? sticker.ar : sticker.en) : msgText.trim(),
+      content: cleanContent,
       message_type: sticker ? "sticker" : "text",
       sticker_code: sticker ? sticker.code : null,
+      reply_to_id: replyingTo ? replyingTo.id : null,
     });
+
     if (error) {
-      onNotify(isAr ? "الشات متاح للمشاركين في الحجز فقط" : "Participants only");
+      onNotify(isAr ? "الشات متاح للمشاركين في الحجز فقط" : "Participants only", "error");
       return;
     }
+
+    // إشعار خاص لصاحب الرسالة المردود عليها أو اللاعبين المذكورين بـ @
+    if (replyingTo && replyingTo.sender_id && replyingTo.sender_id !== currentUserId) {
+      await sb.from("notifications").insert({
+        user_id: replyingTo.sender_id,
+        title_ar: `ردّ ${currentUserName} على رسالتك ↩️`,
+        title_en: "New Reply",
+        body_ar: cleanContent.slice(0, 80),
+        body_en: cleanContent.slice(0, 80),
+      });
+    }
+
+    participants.forEach((p) => {
+      if (p.user_id && p.user_id !== currentUserId && p.display_name && cleanContent.includes(`@${p.display_name}`)) {
+        sb.from("notifications").insert({
+          user_id: p.user_id,
+          title_ar: `ذكرك ${currentUserName} في الشات (@) 🔔`,
+          title_en: "Mentioned in Chat",
+          body_ar: `"${cleanContent.slice(0, 75)}"`,
+          body_en: cleanContent.slice(0, 75),
+        });
+      }
+    });
+
     if (!sticker) setMsgText("");
+    setReplyingTo(null);
+    setMentionQuery(null);
     setStickerOpen(false);
     loadAll(true);
   }
 
-  async function confirmDeleteMessage() {
+  async function createQuickPoll(e: React.FormEvent) {
+    e.preventDefault();
     const sb = getSupabase();
-    if (!sb || !confirmDeleteMsgId) return;
-    await sb
-      .from("match_messages")
-      .update({ is_deleted: true, deleted_by: currentUserId })
-      .eq("id", confirmDeleteMsgId);
-    setConfirmDeleteMsgId(null);
-    onNotify(isAr ? "تم حذف الرسالة" : "Message deleted");
+    if (!sb || !pollQuestion.trim()) return;
+    const opts = [pollOpt1.trim(), pollOpt2.trim(), pollOpt3.trim()].filter(Boolean);
+    if (opts.length < 2) return;
+
+    await sb.from("match_messages").insert({
+      match_id: matchId,
+      sender_id: currentUserId,
+      content: pollQuestion.trim(),
+      message_type: "poll",
+      poll_data: { question: pollQuestion.trim(), options: opts, votes: {} },
+    });
+
+    setPollQuestion("");
+    setPollOpt3("");
+    setPollModalOpen(false);
     loadAll(true);
   }
 
@@ -501,7 +665,7 @@ export default function MatchDetailsScreen({
       })
       .eq("id", matchId);
     if (error) {
-      onNotify(error.message);
+      onNotify(error.message, "error");
       return;
     }
     onNotify(isAr ? "تم حفظ تعديلات الحجز" : "Saved");
@@ -509,36 +673,237 @@ export default function MatchDetailsScreen({
     onRefresh();
   }
 
+  // شاشة الشات الكاملة
   if (chatOpen) {
     let lastDateStr = "";
+    const msgMap: Record<string, any> = {};
+    messages.forEach((item) => {
+      msgMap[item.id] = item;
+    });
+
+    const mentionCandidates =
+      mentionQuery !== null
+        ? participants.filter(
+            (p) =>
+              p.user_id !== currentUserId &&
+              (p.display_name || "").toLowerCase().includes(mentionQuery)
+          )
+        : [];
+
     return (
       <div className="jk-fullscreen-chat" dir={isAr ? "rtl" : "ltr"}>
-        {confirmDeleteMsgId && (
-          <div className="jk-center-toast-backdrop" onClick={() => setConfirmDeleteMsgId(null)}>
-            <div className="jk-center-toast-card" onClick={(e) => e.stopPropagation()}>
-              <h4 style={{ margin: "0 0 8px" }}>{isAr ? "تأكيد حذف الرسالة" : "Confirm Delete"}</h4>
-              <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginBottom: "16px" }}>
-                {isAr
-                  ? "هل أنت متأكد أنك تريد حذف هذه الرسالة نهائيًا من الشات؟"
-                  : "Are you sure you want to delete this message?"}
-              </p>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <button type="button" className="jk-btn jk-btn-danger" style={{ flex: 1 }} onClick={confirmDeleteMessage}>
-                  {isAr ? "نعم، احذف" : "Delete"}
-                </button>
+        {/* قائمة الثلاث نقاط للرسالة */}
+        {activeMsgMenu && (
+          <div className="jk-msg-menu-sheet" onClick={() => setActiveMsgMenu(null)}>
+            <div className="jk-msg-menu-card" onClick={(e) => e.stopPropagation()}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-around",
+                  padding: "8px 4px 12px",
+                  borderBottom: "1px solid var(--border-color)",
+                  marginBottom: "10px",
+                }}
+              >
+                {REACTIONS.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    style={{
+                      fontSize: "22px",
+                      background: "var(--bg-primary)",
+                      border: "1px solid var(--border-color)",
+                      borderRadius: "50%",
+                      width: "40px",
+                      height: "40px",
+                      cursor: "pointer",
+                    }}
+                    onClick={async () => {
+                      const sb = getSupabase();
+                      const targetId = activeMsgMenu.id;
+                      setActiveMsgMenu(null);
+                      await sb?.rpc("toggle_message_reaction", { p_message_id: targetId, p_emoji: em });
+                      loadAll(true);
+                    }}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                 <button
                   type="button"
-                  className="jk-btn jk-btn-secondary"
-                  style={{ flex: 1 }}
-                  onClick={() => setConfirmDeleteMsgId(null)}
+                  className="jk-btn jk-btn-secondary jk-btn-full"
+                  style={{ justifyContent: "flex-start" }}
+                  onClick={() => {
+                    setReplyingTo(activeMsgMenu);
+                    setEditingMsg(null);
+                    setActiveMsgMenu(null);
+                    inputRef.current?.focus();
+                  }}
                 >
-                  {isAr ? "إلغاء" : "Cancel"}
+                  <Reply size={16} /> {isAr ? "رد على الرسالة" : "Reply"}
                 </button>
+
+                {activeMsgMenu.sender_id === currentUserId && activeMsgMenu.message_type === "text" && (
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-secondary jk-btn-full"
+                    style={{ justifyContent: "flex-start" }}
+                    onClick={() => {
+                      setEditingMsg(activeMsgMenu);
+                      setReplyingTo(null);
+                      setMsgText(activeMsgMenu.content);
+                      setActiveMsgMenu(null);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    <Edit3 size={16} /> {isAr ? "تعديل الرسالة" : "Edit Message"}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-full"
+                  style={{ justifyContent: "flex-start" }}
+                  onClick={async () => {
+                    const sb = getSupabase();
+                    const target = activeMsgMenu;
+                    setActiveMsgMenu(null);
+                    await sb?.rpc("toggle_star_message", { p_message_id: target.id });
+                    onNotify(
+                      target.is_starred
+                        ? isAr ? "تمت إزالة التمييز" : "Unstarred"
+                        : isAr ? "تم تمييز الرسالة بنجمة ⭐" : "Starred ⭐"
+                    );
+                    loadAll(true);
+                  }}
+                >
+                  <Star size={16} color="#fbbf24" />{" "}
+                  {activeMsgMenu.is_starred
+                    ? isAr ? "إزالة تمييز الرسالة" : "Unstar Message"
+                    : isAr ? "تمييز الرسالة بنجمة ⭐" : "Star Message"}
+                </button>
+
+                {canModChat && (
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-secondary jk-btn-full"
+                    style={{ justifyContent: "flex-start" }}
+                    onClick={async () => {
+                      const sb = getSupabase();
+                      const txt = activeMsgMenu.content;
+                      setActiveMsgMenu(null);
+                      await sb?.from("matches").update({ pinned_message: txt }).eq("id", matchId);
+                      setPinText(txt);
+                      onNotify(isAr ? "تم تثبيت الرسالة أعلى الشات 📌" : "Message pinned 📌");
+                      loadAll(true);
+                    }}
+                  >
+                    <Pin size={16} color="#10b981" /> {isAr ? "تثبيت الرسالة أعلى الشات" : "Pin Message"}
+                  </button>
+                )}
+
+                {(activeMsgMenu.sender_id === currentUserId || canModChat) && (
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-danger jk-btn-full"
+                    style={{ justifyContent: "flex-start" }}
+                    onClick={async () => {
+                      const sb = getSupabase();
+                      const targetId = activeMsgMenu.id;
+                      setActiveMsgMenu(null);
+                      await sb
+                        ?.from("match_messages")
+                        .update({ is_deleted: true, deleted_by: currentUserId })
+                        .eq("id", targetId);
+                      onNotify(isAr ? "تم حذف الرسالة" : "Deleted");
+                      loadAll(true);
+                    }}
+                  >
+                    <Trash2 size={16} /> {isAr ? "حذف الرسالة" : "Delete Message"}
+                  </button>
+                )}
+
+                {canModChat && (
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-danger jk-btn-full"
+                    style={{ justifyContent: "flex-start", opacity: 0.9 }}
+                    onClick={async () => {
+                      const sb = getSupabase();
+                      setActiveMsgMenu(null);
+                      await sb?.rpc("clear_match_chat", { p_match_id: matchId });
+                      onNotify(isAr ? "تم مسح رسائل المحادثة" : "Chat cleared");
+                      loadAll(true);
+                    }}
+                  >
+                    <Trash2 size={16} /> {isAr ? "مسح جميع رسائل الشات" : "Clear All Messages"}
+                  </button>
+                )}
               </div>
             </div>
           </div>
         )}
 
+        {/* نافذة إنشاء استطلاع رأي سريع */}
+        {pollModalOpen && (
+          <div className="jk-msg-menu-sheet" style={{ alignItems: "center" }} onClick={() => setPollModalOpen(false)}>
+            <form className="jk-msg-menu-card" onSubmit={createQuickPoll} onClick={(e) => e.stopPropagation()}>
+              <div className="jk-match-top">
+                <h4 style={{ margin: 0 }}>{isAr ? "إنشاء استطلاع رأي سريع 📊" : "Quick Poll"}</h4>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-sm"
+                  onClick={() => setPollModalOpen(false)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="jk-field">
+                <input
+                  className="jk-input"
+                  value={pollQuestion}
+                  onChange={(e) => setPollQuestion(e.target.value)}
+                  placeholder={isAr ? "سؤال التصويت (مثل: نلعب 8 ولا 9؟)..." : "Poll question..."}
+                  required
+                />
+              </div>
+              <div className="jk-field">
+                <input
+                  className="jk-input"
+                  value={pollOpt1}
+                  onChange={(e) => setPollOpt1(e.target.value)}
+                  placeholder={isAr ? "الخيار الأول" : "Option 1"}
+                  required
+                />
+              </div>
+              <div className="jk-field">
+                <input
+                  className="jk-input"
+                  value={pollOpt2}
+                  onChange={(e) => setPollOpt2(e.target.value)}
+                  placeholder={isAr ? "الخيار الثاني" : "Option 2"}
+                  required
+                />
+              </div>
+              <div className="jk-field">
+                <input
+                  className="jk-input"
+                  value={pollOpt3}
+                  onChange={(e) => setPollOpt3(e.target.value)}
+                  placeholder={isAr ? "خيار ثالث (اختياري)" : "Option 3 (optional)"}
+                />
+              </div>
+              <button type="submit" className="jk-btn jk-btn-primary jk-btn-full">
+                {isAr ? "إرسال الاستطلاع للشات" : "Send Poll"}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* شريط الشات العلوي */}
         <div className="jk-chat-header">
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setChatOpen(false)}>
@@ -546,26 +911,50 @@ export default function MatchDetailsScreen({
             </button>
             <div>
               <div style={{ fontWeight: 900, fontSize: "15px" }}>{match.title}</div>
-              <div style={{ fontSize: "11px", color: "var(--accent-bright)" }}>
-                {match.venue_name} · {starters.length} {isAr ? "لاعب" : "players"}
+              <div style={{ fontSize: "11px", color: "var(--accent-bright)", display: "flex", alignItems: "center", gap: "6px" }}>
+                <span>{match.venue_name}</span>
+                <span>·</span>
+                <span>
+                  🟢 {onlineCount} {isAr ? "متواجد الآن" : "online"}
+                </span>
               </div>
             </div>
           </div>
-          {canModChat && (
+
+          <div style={{ display: "flex", gap: "6px" }}>
             <button
               type="button"
               className="jk-btn jk-btn-secondary jk-btn-sm"
-              onClick={() => setChatAdminOpen(!chatAdminOpen)}
+              onClick={() => {
+                const next = !isChatMuted;
+                setIsChatMuted(next);
+                localStorage.setItem(`jk-mute-chat-${matchId}`, next ? "1" : "0");
+                onNotify(
+                  next
+                    ? isAr ? "تم كتم إشعارات شات هذه المباراة 🔕" : "Chat muted 🔕"
+                    : isAr ? "تم تفعيل إشعارات شات المباراة 🔔" : "Chat unmuted 🔔"
+                );
+              }}
+              title={isAr ? "كتم / تفعيل إشعارات الشات" : "Mute/Unmute Chat"}
             >
-              <Settings size={15} />
+              {isChatMuted ? <BellOff size={15} color="#fbbf24" /> : <Bell size={15} />}
             </button>
-          )}
+            {canModChat && (
+              <button
+                type="button"
+                className="jk-btn jk-btn-secondary jk-btn-sm"
+                onClick={() => setChatAdminOpen(!chatAdminOpen)}
+              >
+                <Settings size={15} />
+              </button>
+            )}
+          </div>
         </div>
 
         {chatAdminOpen && canModChat && (
           <div style={{ padding: "12px 16px", background: "var(--bg-secondary)", borderBottom: "1px solid var(--border-color)" }}>
             <div className="jk-match-top">
-              <b style={{ fontSize: "13px" }}>{isAr ? "إعدادات إدارة شات هذا الحجز" : "Match Chat Admin Settings"}</b>
+              <b style={{ fontSize: "13px" }}>{isAr ? "إعدادات إدارة شات الحجز" : "Match Chat Admin"}</b>
               <button
                 type="button"
                 className="jk-btn jk-btn-secondary jk-btn-sm"
@@ -608,26 +997,56 @@ export default function MatchDetailsScreen({
           <div
             style={{
               padding: "8px 14px",
-              background: "rgba(16, 185, 129, 0.14)",
-              borderBottom: "1px solid rgba(16, 185, 129, 0.3)",
+              background: "rgba(16, 185, 129, 0.16)",
+              borderBottom: "1px solid rgba(16, 185, 129, 0.35)",
               fontSize: "12px",
               fontWeight: 700,
               display: "flex",
               alignItems: "center",
-              gap: "6px",
+              justifyContent: "space-between",
+              gap: "8px",
             }}
           >
-            <Pin size={14} color="#10b981" />
-            <span>{match.pinned_message}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <Pin size={14} color="#10b981" />
+              <span>{match.pinned_message}</span>
+            </div>
+            {canModChat && (
+              <button
+                type="button"
+                style={{ background: "none", border: "none", color: "var(--text-secondary)", cursor: "pointer" }}
+                onClick={async () => {
+                  const sb = getSupabase();
+                  await sb?.from("matches").update({ pinned_message: null }).eq("id", matchId);
+                  loadAll(true);
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
         )}
 
         <div className="jk-chat-scroll">
           {messages.length === 0 && (
-            <p className="jk-screen-subtitle" style={{ textAlign: "center", margin: "auto" }}>
-              {isAr ? "لا توجد رسائل بعد. ابدأ المحادثة مع فريقك!" : "No messages yet."}
-            </p>
+            <div
+              style={{
+                margin: "auto",
+                textAlign: "center",
+                padding: "18px 22px",
+                borderRadius: "16px",
+                background: "rgba(0,0,0,0.28)",
+                border: "1px solid var(--border-color)",
+              }}
+            >
+              <p className="jk-screen-subtitle" style={{ margin: 0 }}>
+                {isAr
+                  ? "لا توجد رسائل بعد. اسحب أي رسالة للرد عليها مباشرة أو اضغط (⋮) للخيارات!"
+                  : "No messages yet. Swipe any message to reply!"}
+              </p>
+            </div>
           )}
+
           {messages.map((m) => {
             const mine = m.sender_id === currentUserId;
             const senderName = m.profiles?.display_name || (isAr ? "لاعب" : "Player");
@@ -644,17 +1063,50 @@ export default function MatchDetailsScreen({
             const timeStr = dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
             const st = m.message_type === "sticker" ? STICKERS.find((x) => x.code === m.sticker_code) : null;
             const reacts = m.reactions || {};
+            const activeReactions = REACTIONS.filter((em) => Array.isArray(reacts[em]) && reacts[em].length > 0);
+            const repliedMsg = m.reply_to_id ? msgMap[m.reply_to_id] : null;
+            const isBeingSwiped = swipingMsgId === m.id;
 
             return (
               <div key={m.id} style={{ display: "flex", flexDirection: "column" }}>
                 {showDivider && <div className="jk-date-divider">{dateStr}</div>}
                 <div
                   style={{
+                    position: "relative",
                     display: "flex",
                     alignItems: "flex-end",
                     gap: "8px",
                     alignSelf: mine ? "flex-end" : "flex-start",
-                    maxWidth: "85%",
+                    maxWidth: "84%",
+                    transform: isBeingSwiped ? `translateX(${swipeDeltaX}px)` : "translateX(0px)",
+                    transition: isBeingSwiped ? "none" : "transform 0.18s ease",
+                  }}
+                  onTouchStart={(e) => {
+                    touchStartRef.current = {
+                      x: e.touches[0].clientX,
+                      y: e.touches[0].clientY,
+                      msg: m,
+                    };
+                  }}
+                  onTouchMove={(e) => {
+                    if (!touchStartRef.current) return;
+                    const dx = e.touches[0].clientX - touchStartRef.current.x;
+                    const dy = e.touches[0].clientY - touchStartRef.current.y;
+                    if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+                      setSwipingMsgId(m.id);
+                      const clamped = Math.max(-68, Math.min(68, dx));
+                      setSwipeDeltaX(clamped);
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (swipingMsgId === m.id && Math.abs(swipeDeltaX) >= 46) {
+                      setReplyingTo(m);
+                      setEditingMsg(null);
+                      inputRef.current?.focus();
+                    }
+                    touchStartRef.current = null;
+                    setSwipingMsgId(null);
+                    setSwipeDeltaX(0);
                   }}
                 >
                   {!mine && (
@@ -676,65 +1128,152 @@ export default function MatchDetailsScreen({
                       )}
                     </div>
                   )}
-                  <div className={`jk-bubble ${mine ? "mine" : ""}`} style={{ maxWidth: "100%" }}>
+
+                  <div className={`jk-bubble ${mine ? "mine" : ""} ${m.is_starred ? "starred" : ""}`}>
                     <div
                       style={{
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
                         gap: "12px",
-                        marginBottom: "4px",
+                        marginBottom: "3px",
                       }}
                     >
                       <span
-                        style={{ fontSize: "11px", fontWeight: 800, color: "var(--accent-bright)", cursor: "pointer" }}
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 800,
+                          color: mine ? "#6ee7b7" : "var(--accent-bright)",
+                          cursor: "pointer",
+                        }}
                         onClick={() => onOpenPlayer(m.sender_id)}
                       >
-                        {senderName}
+                        {mine ? (isAr ? "أنت" : "You") : senderName}
                       </span>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span style={{ fontSize: "10px", color: "var(--text-secondary)" }}>{timeStr}</span>
-                        {(mine || canModChat) && (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteMsgId(m.id)}
-                            style={{ background: "none", border: "none", color: "var(--danger)", cursor: "pointer", padding: 0 }}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        )}
-                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveMsgMenu(m)}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "var(--text-secondary)",
+                          cursor: "pointer",
+                          padding: "0 2px",
+                          display: "flex",
+                          alignItems: "center",
+                        }}
+                        aria-label="خيارات الرسالة"
+                      >
+                        <MoreVertical size={15} />
+                      </button>
                     </div>
 
-                    {st ? (
+                    {repliedMsg && (
+                      <div className="jk-reply-quote">
+                        <div style={{ fontWeight: 800, color: "var(--accent-bright)", fontSize: "10.5px" }}>
+                          ↩️ {repliedMsg.profiles?.display_name || (isAr ? "رسالة" : "Message")}
+                        </div>
+                        <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "220px" }}>
+                          {repliedMsg.content}
+                        </div>
+                      </div>
+                    )}
+
+                    {m.message_type === "poll" && m.poll_data ? (
+                      <div style={{ minWidth: "210px" }}>
+                        <div style={{ fontWeight: 900, fontSize: "13.5px", marginBottom: "8px" }}>
+                          📊 {m.poll_data.question}
+                        </div>
+                        {(m.poll_data.options || []).map((opt: string, idx: number) => {
+                          const votesObj = m.poll_data.votes || {};
+                          const totalV = Object.keys(votesObj).length;
+                          const optCount = Object.values(votesObj).filter((v) => v === idx).length;
+                          const pct = totalV > 0 ? Math.round((optCount / totalV) * 100) : 0;
+                          const isMyChoice = votesObj[currentUserId] === idx;
+
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={async () => {
+                                const sb = getSupabase();
+                                await sb?.rpc("vote_chat_poll", { p_message_id: m.id, p_option_index: idx });
+                                loadAll(true);
+                              }}
+                              style={{
+                                width: "100%",
+                                textAlign: isAr ? "right" : "left",
+                                padding: "7px 10px",
+                                marginBottom: "6px",
+                                borderRadius: "10px",
+                                border: isMyChoice ? "1px solid var(--accent-bright)" : "1px solid var(--border-color)",
+                                background: isMyChoice ? "rgba(16, 185, 129, 0.22)" : "rgba(0,0,0,0.22)",
+                                color: "var(--text-primary)",
+                                cursor: "pointer",
+                                display: "flex",
+                                justifyContent: "space-between",
+                                fontSize: "12.5px",
+                                fontWeight: 700,
+                              }}
+                            >
+                              <span>
+                                {isMyChoice ? "✅ " : ""}
+                                {opt}
+                              </span>
+                              <span>
+                                {optCount} ({pct}%)
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : st ? (
                       <div className="jk-sticker-card">
                         <div>{st.emoji}</div>
                         <span className="jk-sticker-label">{isAr ? st.ar : st.en}</span>
                       </div>
                     ) : (
-                      <div style={{ fontSize: "14px", lineHeight: 1.5 }}>{m.content}</div>
+                      <div style={{ fontSize: "14px", lineHeight: 1.5, wordBreak: "break-word" }}>{m.content}</div>
                     )}
 
-                    <div className="jk-reaction-bar">
-                      {REACTIONS.map((em) => {
-                        const cnt = Array.isArray(reacts[em]) ? reacts[em].length : 0;
-                        return (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "flex-end",
+                        gap: "6px",
+                        marginTop: "4px",
+                      }}
+                    >
+                      {m.is_starred && <span style={{ fontSize: "10px", color: "#fbbf24" }}>⭐</span>}
+                      {m.is_edited && (
+                        <span style={{ fontSize: "10px", color: "var(--text-secondary)" }}>
+                          {isAr ? "تم التعديل" : "edited"}
+                        </span>
+                      )}
+                      <span style={{ fontSize: "10px", color: "var(--text-secondary)" }}>{timeStr}</span>
+                    </div>
+
+                    {activeReactions.length > 0 && (
+                      <div className="jk-reaction-bar" style={{ marginTop: "5px" }}>
+                        {activeReactions.map((em) => (
                           <button
                             key={em}
                             type="button"
                             className="jk-reaction-chip"
-                            style={cnt > 0 ? { borderColor: "var(--accent)", background: "var(--accent-glow)" } : undefined}
+                            style={{ borderColor: "var(--accent)", background: "var(--accent-glow)" }}
                             onClick={async () => {
                               const sb = getSupabase();
                               await sb?.rpc("toggle_message_reaction", { p_message_id: m.id, p_emoji: em });
                               loadAll(true);
                             }}
                           >
-                            {em} {cnt > 0 ? cnt : ""}
+                            {em} {reacts[em].length}
                           </button>
-                        );
-                      })}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -753,6 +1292,77 @@ export default function MatchDetailsScreen({
             <span>
               {typingUsers.join("، ")} {isAr ? "يكتب الآن..." : "is typing..."}
             </span>
+          </div>
+        )}
+
+        {/* قائمة المنشن السريعة عند كتابة @ */}
+        {mentionCandidates.length > 0 && (
+          <div
+            style={{
+              padding: "6px 12px",
+              background: "var(--bg-secondary)",
+              borderTop: "1px solid var(--border-color)",
+              display: "flex",
+              gap: "6px",
+              overflowX: "auto",
+            }}
+          >
+            {mentionCandidates.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="jk-btn jk-btn-secondary jk-btn-sm"
+                style={{ flexShrink: 0 }}
+                onClick={() => applyMention(p.display_name)}
+              >
+                @{p.display_name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* شريط الرد على رسالة أو تعديل رسالة */}
+        {(replyingTo || editingMsg) && (
+          <div
+            style={{
+              padding: "8px 14px",
+              background: "var(--bg-secondary)",
+              borderTop: "1px solid var(--accent)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: "11px", fontWeight: 800, color: "var(--accent-bright)" }}>
+                {editingMsg
+                  ? isAr ? "تعديل الرسالة ✏️" : "Editing message"
+                  : `${isAr ? "رد على" : "Replying to"} ${replyingTo.profiles?.display_name || "لاعب"} ↩️`}
+              </div>
+              <div
+                style={{
+                  fontSize: "12px",
+                  color: "var(--text-secondary)",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {(editingMsg || replyingTo).content}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="jk-btn jk-btn-secondary jk-btn-sm"
+              onClick={() => {
+                setReplyingTo(null);
+                setEditingMsg(null);
+                setMsgText("");
+              }}
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
@@ -787,36 +1397,34 @@ export default function MatchDetailsScreen({
             onSubmit={(e) => sendMessage(e)}
             style={{
               display: "flex",
-              gap: "8px",
-              padding: "10px 14px",
+              gap: "6px",
+              padding: "10px 12px",
               background: "var(--bg-secondary)",
               borderTop: "1px solid var(--border-color)",
             }}
           >
             <button
               type="button"
-              className={`jk-btn ${stickerOpen ? "jk-btn-primary" : "jk-btn-secondary"}`}
+              className={`jk-btn ${stickerOpen ? "jk-btn-primary" : "jk-btn-secondary"} jk-btn-sm`}
               onClick={() => setStickerOpen(!stickerOpen)}
+              title={isAr ? "ملصقات" : "Stickers"}
             >
               <Smile size={18} />
             </button>
+            <button
+              type="button"
+              className="jk-btn jk-btn-secondary jk-btn-sm"
+              onClick={() => setPollModalOpen(true)}
+              title={isAr ? "إنشاء استطلاع رأي" : "Quick Poll"}
+            >
+              <BarChart2 size={18} />
+            </button>
             <input
+              ref={inputRef}
               className="jk-input"
               value={msgText}
-              onChange={(e) => {
-                setMsgText(e.target.value);
-                if (typingChanRef.current && !typingTimeoutRef.current) {
-                  typingChanRef.current.send({
-                    type: "broadcast",
-                    event: "typing",
-                    payload: { userId: currentUserId, name: currentUserName },
-                  });
-                  typingTimeoutRef.current = setTimeout(() => {
-                    typingTimeoutRef.current = null;
-                  }, 1500);
-                }
-              }}
-              placeholder={isAr ? "اكتب رسالة..." : "Message..."}
+              onChange={(e) => handleMsgInputChange(e.target.value)}
+              placeholder={isAr ? "اكتب رسالة أو @ لمنشن لاعب..." : "Message or @mention..."}
             />
             <button type="submit" className="jk-btn jk-btn-primary">
               <Send size={16} />
@@ -831,14 +1439,56 @@ export default function MatchDetailsScreen({
     );
   }
 
-  const teamA = starters.filter((p) => p.team_side === "A");
-  const teamB = starters.filter((p) => p.team_side === "B");
+  // ريال مدريد (A) vs برشلونة (B)
+  const realMadridTeam = starters.filter((p) => p.team_side === "A");
+  const barcelonaTeam = starters.filter((p) => p.team_side === "B");
   const myVote = votes.find((v) => v.voter_id === currentUserId);
   const enrolledIds = new Set(participants.map((p) => p.user_id));
   const availableFriends = myFriends.filter((f) => f.friend && !enrolledIds.has(f.friend_id));
 
   return (
     <div className="jk-screen">
+      {/* نافذة تسجيل النتيجة النهائية */}
+      {scoreModalOpen && (
+        <div className="jk-msg-menu-sheet" style={{ alignItems: "center" }} onClick={() => setScoreModalOpen(false)}>
+          <form className="jk-msg-menu-card" onSubmit={handleSaveScore} onClick={(e) => e.stopPropagation()}>
+            <div className="jk-match-top">
+              <h4 style={{ margin: 0 }}>{isAr ? "تسجيل نتيجة المباراة النهائية 🏆" : "Match Final Score"}</h4>
+              <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setScoreModalOpen(false)}>
+                <X size={14} />
+              </button>
+            </div>
+            <div className="jk-row-2" style={{ marginTop: "10px" }}>
+              <div className="jk-field">
+                <label className="jk-label">👑 ريال مدريد</label>
+                <input
+                  className="jk-input"
+                  type="number"
+                  min={0}
+                  max={99}
+                  value={homeScoreInput}
+                  onChange={(e) => setHomeScoreInput(e.target.value)}
+                />
+              </div>
+              <div className="jk-field">
+                <label className="jk-label">🔵🔴 برشلونة</label>
+                <input
+                  className="jk-input"
+                  type="number"
+                  min={0}
+                  max={99}
+                  value={awayScoreInput}
+                  onChange={(e) => setAwayScoreInput(e.target.value)}
+                />
+              </div>
+            </div>
+            <button type="submit" className="jk-btn jk-btn-primary jk-btn-full">
+              {isAr ? "حفظ النتيجة النهائية" : "Save Score"}
+            </button>
+          </form>
+        </div>
+      )}
+
       <div className="jk-screen-header">
         <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={onBack}>
           {isAr ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
@@ -879,7 +1529,28 @@ export default function MatchDetailsScreen({
           </span>
         </div>
 
-        {/* العداد التنازلي الحي لموعد المباراة */}
+        {/* النتيجة النهائية إن وجدت */}
+        {hasFinalScore && (
+          <div
+            style={{
+              padding: "10px 14px",
+              borderRadius: "12px",
+              background: "linear-gradient(135deg, rgba(251, 191, 36, 0.16), rgba(16, 185, 129, 0.14))",
+              border: "1px solid rgba(251, 191, 36, 0.4)",
+              marginBottom: "10px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              fontWeight: 900,
+              fontSize: "14px",
+            }}
+          >
+            <span>👑 ريال مدريد ({match.home_score})</span>
+            <span style={{ color: "#fbbf24" }}>VS</span>
+            <span>({match.away_score}) برشلونة 🔵🔴</span>
+          </div>
+        )}
+
         <div className="jk-countdown-pill">
           <span style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--accent-bright)" }}>
             <Clock size={15} /> {formatCountdown()}
@@ -959,6 +1630,12 @@ export default function MatchDetailsScreen({
             <Send size={15} /> {isAr ? `الشات (${messages.length})` : `Chat (${messages.length})`}
           </button>
 
+          {isOrganizer && (
+            <button type="button" className="jk-btn jk-btn-secondary" onClick={() => setScoreModalOpen(true)}>
+              <Trophy size={15} color="#fbbf24" /> {isAr ? "نتيجة الماتش" : "Score"}
+            </button>
+          )}
+
           <button
             type="button"
             className="jk-btn jk-btn-secondary"
@@ -1026,7 +1703,6 @@ export default function MatchDetailsScreen({
                   {starters.length} / {capacity}
                 </span>
               </div>
-              {/* زر إضافة الأصدقاء لمنشئ الحجز فقط */}
               {isCreator && (
                 <button
                   type="button"
@@ -1152,6 +1828,24 @@ export default function MatchDetailsScreen({
                         <Shield size={13} />
                       </button>
                     )}
+                    {isOrganizer && p.user_id && p.user_id !== match.organizer_id && (
+                      <button
+                        type="button"
+                        className="jk-btn jk-btn-warn jk-btn-sm"
+                        onClick={async () => {
+                          const sb = getSupabase();
+                          const { data } = await sb.rpc("mark_player_no_show", { p_participant_id: p.id });
+                          if (data?.ok) {
+                            onNotify(isAr ? "تم تسجيل غياب بدون اعتذار وخصم الالتزام" : "No-show recorded");
+                            loadAll(true);
+                            onRefresh();
+                          }
+                        }}
+                        title={isAr ? "تسجيل غياب بدون اعتذار" : "Mark No-Show"}
+                      >
+                        <UserX size={13} />
+                      </button>
+                    )}
                     {canManageSquad && (
                       <button
                         type="button"
@@ -1192,7 +1886,7 @@ export default function MatchDetailsScreen({
                     style={{ flexShrink: 0 }}
                     onClick={async () => {
                       if (starters.length >= capacity) {
-                        onNotify(isAr ? "القائمة الأساسية مكتملة" : "Full");
+                        onNotify(isAr ? "القائمة الأساسية مكتملة" : "Full", "error");
                         return;
                       }
                       const sb = getSupabase();
@@ -1213,7 +1907,9 @@ export default function MatchDetailsScreen({
       {subTab === "lineup" && (
         <div className="jk-card">
           <div style={{ marginBottom: "12px" }}>
-            <h4 style={{ margin: "0 0 8px" }}>{isAr ? "تقسيم الفريقين" : "Team Lineups"}</h4>
+            <h4 style={{ margin: "0 0 8px" }}>
+              {isAr ? "تشكيلة الكلاسيكو: ريال مدريد vs برشلونة" : "Lineup: Real Madrid vs Barcelona"}
+            </h4>
             {canManageSquad && (
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 <button type="button" className="jk-btn jk-btn-primary jk-btn-sm" onClick={() => splitTeams("smart")}>
@@ -1230,7 +1926,7 @@ export default function MatchDetailsScreen({
             )}
           </div>
 
-          {teamA.length === 0 && teamB.length === 0 ? (
+          {realMadridTeam.length === 0 && barcelonaTeam.length === 0 ? (
             <p className="jk-screen-subtitle" style={{ textAlign: "center", padding: "20px 0" }}>
               {isAr
                 ? "لم يتم تقسيم التشكيلة بعد. اضغط على (تقسيم حسب المراكز) أو (تقسيم عشوائي)."
@@ -1238,11 +1934,11 @@ export default function MatchDetailsScreen({
             </p>
           ) : (
             <div className="jk-team-grid">
-              <div className="jk-card" style={{ background: "var(--bg-primary)", borderColor: "#10b981", marginBottom: 0 }}>
-                <h4 style={{ margin: "0 0 10px", color: "#34d399" }}>
-                  🟢 {isAr ? `الفريق الأخضر (${teamA.length})` : `Green Team (${teamA.length})`}
+              <div className="jk-card" style={{ background: "var(--bg-primary)", borderColor: "#f8fafc", marginBottom: 0 }}>
+                <h4 style={{ margin: "0 0 10px", color: "#f8fafc" }}>
+                  👑⚪ {isAr ? `ريال مدريد (${realMadridTeam.length})` : `Real Madrid (${realMadridTeam.length})`}
                 </h4>
-                {teamA.map((p, idx) => (
+                {realMadridTeam.map((p, idx) => (
                   <div key={p.id} className="jk-list-row">
                     <span>
                       <b>{idx + 1}.</b> {p.display_name}
@@ -1253,11 +1949,11 @@ export default function MatchDetailsScreen({
                   </div>
                 ))}
               </div>
-              <div className="jk-card" style={{ background: "var(--bg-primary)", borderColor: "#e2e8f0", marginBottom: 0 }}>
-                <h4 style={{ margin: "0 0 10px", color: "#f8fafc" }}>
-                  ⚪ {isAr ? `الفريق الأبيض (${teamB.length})` : `White Team (${teamB.length})`}
+              <div className="jk-card" style={{ background: "var(--bg-primary)", borderColor: "#3b82f6", marginBottom: 0 }}>
+                <h4 style={{ margin: "0 0 10px", color: "#60a5fa" }}>
+                  🔵🔴 {isAr ? `برشلونة (${barcelonaTeam.length})` : `Barcelona (${barcelonaTeam.length})`}
                 </h4>
-                {teamB.map((p, idx) => (
+                {barcelonaTeam.map((p, idx) => (
                   <div key={p.id} className="jk-list-row">
                     <span>
                       <b>{idx + 1}.</b> {p.display_name}
@@ -1410,7 +2106,21 @@ export default function MatchDetailsScreen({
           </form>
 
           <div className="jk-card">
-            <h4 style={{ margin: "0 0 12px" }}>{isAr ? "التحكم في التسجيل" : "Controls"}</h4>
+            <h4 style={{ margin: "0 0 12px" }}>{isAr ? "التحكم في الحجز والتجديد الأسبوعي" : "Controls & Repeat"}</h4>
+
+            {isCreator && (
+              <button
+                type="button"
+                className="jk-btn jk-btn-primary jk-btn-full"
+                style={{ marginBottom: "10px" }}
+                disabled={busy}
+                onClick={handleRepeatNextWeek}
+              >
+                <Repeat size={15} />{" "}
+                {isAr ? "تكرار الحجز للأسبوع القادم (قائمة جديدة)" : "Repeat Next Week (Fresh List)"}
+              </button>
+            )}
+
             <button
               type="button"
               className="jk-btn jk-btn-secondary jk-btn-full"

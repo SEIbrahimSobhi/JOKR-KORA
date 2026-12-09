@@ -8,7 +8,7 @@ import { getSupabase } from "@/lib/supabase";
 const CapApp = registerPlugin<any>("App");
 
 function normalizeVer(v: string): string {
-  return String(v || "1.3.2").replace(/^v/i, "").trim();
+  return String(v || "1.3.3").replace(/^v/i, "").trim();
 }
 
 function compareVersions(latest: string, current: string): number {
@@ -42,7 +42,7 @@ export async function getRealInstalledVersion(): Promise<{ version: string; buil
   } catch {
     // ignore in browser
   }
-  return { version: "1.3.2", build: "19" };
+  return { version: "1.3.3", build: "19" };
 }
 
 export default function UpdateChecker() {
