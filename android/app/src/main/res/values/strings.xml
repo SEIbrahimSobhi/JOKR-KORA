@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JOKR KORA</string>
+    <string name="title_activity_main">JOKR KORA</string>
+    <string name="package_name">com.jokrkora.app</string>
+    <string name="custom_url_scheme">com.jokrkora.app</string>
+</resources>
