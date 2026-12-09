@@ -1163,6 +1163,7 @@ export default function JokrKoraApp() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const sb = getSupabase();
+                  if (!sb) return;
                   const { error } = await sb
                     .from("profiles")
                     .update({
