@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- درع JOKR KORA الذهبي والزمردي -->
+    <path
+        android:fillColor="#0F2E24"
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.4"
+        android:pathData="M54,23 L78,32 L75,60 C73,74 63,82 54,86 C45,82 35,74 33,60 L30,32 Z" />
+    <!-- تاج الملكي الذهبي -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M43,36 L46,30 L54,35 L62,30 L65,36 Z" />
+    <!-- كرة خماسية وسط الدرع -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,43 A13,13 0 1,1 53.9,43 Z" />
+    <path
+        android:fillColor="#07110E"
+        android:pathData="M54,49 L59,53 L57,59 L51,59 L49,53 Z" />
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2"
+        android:pathData="M42,72 L66,72" />
+</vector>

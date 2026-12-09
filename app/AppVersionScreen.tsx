@@ -21,7 +21,7 @@ interface AppVersionScreenProps {
 }
 
 export default function AppVersionScreen({ isAr, onBack, onNotify }: AppVersionScreenProps) {
-  const [installed, setInstalled] = useState({ version: "1.3.3", build: "19" });
+  const [installed, setInstalled] = useState({ version: "1.3.4", build: "19" });
   const [releases, setReleases] = useState<any[]>([]);
   const [checking, setChecking] = useState(false);
 
@@ -134,7 +134,7 @@ export default function AppVersionScreen({ isAr, onBack, onNotify }: AppVersionS
           {isAr ? "سجل إصدارات وتحديثات التطبيق" : "Release Notes & Changelog"}
         </h4>
         {releases.length === 0 && (
-          <p className="jk-screen-subtitle">{isAr ? "الإصدار الرسمي v1.3.3" : "Official release v1.3.3"}</p>
+          <p className="jk-screen-subtitle">{isAr ? "الإصدار الرسمي v1.3.4" : "Official release v1.3.4"}</p>
         )}
         {releases.map((r) => (
           <div key={r.id} className="jk-list-row" style={{ alignItems: "flex-start" }}>
