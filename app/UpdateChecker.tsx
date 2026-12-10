@@ -5,9 +5,22 @@ import { Download, ShieldAlert, Sparkles, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
 export const CURRENT_APP_VERSION = "1.5.0";
+export const CURRENT_APP_BUILD = "27";
 
-export function getRealInstalledVersion(): string {
-  return CURRENT_APP_VERSION;
+export async function getRealInstalledVersion(): Promise<{ version: string; build: string }> {
+  try {
+    const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
+    if (appPlugin?.getInfo) {
+      const info = await appPlugin.getInfo();
+      if (info?.version) {
+        return {
+          version: String(info.version),
+          build: String(info.build || CURRENT_APP_BUILD),
+        };
+      }
+    }
+  } catch {}
+  return { version: CURRENT_APP_VERSION, build: CURRENT_APP_BUILD };
 }
 
 export function isNewerVersion(remoteVer?: string | null, localVer?: string | null): boolean {
@@ -40,6 +53,7 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
     if (!sb) return;
 
     (async () => {
+      const { version } = await getRealInstalledVersion();
       const { data } = await sb
         .from("app_releases")
         .select("*")
@@ -48,7 +62,7 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
         .limit(1)
         .maybeSingle();
 
-      if (data && data.version && isNewerVersion(data.version, CURRENT_APP_VERSION)) {
+      if (data && data.version && isNewerVersion(data.version, version)) {
         setRelease(data);
       }
     })();
@@ -59,9 +73,7 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
     const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
     let handle: any = null;
     if (appPlugin?.addListener) {
-      handle = appPlugin.addListener("backButton", () => {
-        // منع الرجوع عند تفعيل التحديث الإجباري
-      });
+      handle = appPlugin.addListener("backButton", () => {});
     }
     return () => {
       if (handle?.remove) handle.remove();
