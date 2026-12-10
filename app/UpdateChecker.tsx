@@ -4,8 +4,16 @@ import { useEffect, useState } from "react";
 import { Download, ShieldAlert, Sparkles, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
-export const CURRENT_APP_VERSION = "1.5.0";
-export const CURRENT_APP_BUILD = "27";
+export const CURRENT_APP_VERSION = "1.5.1";
+export const CURRENT_APP_BUILD = "28";
+
+export function incrementPatchVersion(ver?: string | null): string {
+  const clean = String(ver || CURRENT_APP_VERSION).replace(/^v/i, "").trim();
+  const parts = clean.split(".").map((n) => parseInt(n, 10) || 0);
+  while (parts.length < 3) parts.push(0);
+  parts[parts.length - 1] = parts[parts.length - 1] + 1;
+  return parts.join(".");
+}
 
 export async function getRealInstalledVersion(): Promise<{ version: string; build: string }> {
   try {
@@ -47,14 +55,15 @@ export function isNewerVersion(remoteVer?: string | null, localVer?: string | nu
 export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
   const [release, setRelease] = useState<any>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [forceLocked, setForceLocked] = useState(false);
 
   useEffect(() => {
     const sb = getSupabase();
     if (!sb) return;
 
-    (async () => {
+    async function checkReleases() {
       const { version } = await getRealInstalledVersion();
-      const { data } = await sb
+      const { data } = await sb!
         .from("app_releases")
         .select("*")
         .eq("active", true)
@@ -62,57 +71,95 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
         .limit(1)
         .maybeSingle();
 
-      if (data && data.version && isNewerVersion(data.version, version)) {
+      if (!data) return;
+
+      const belowMin =
+        Boolean(data.min_supported_version) &&
+        isNewerVersion(data.min_supported_version, version);
+      const hasNewer = Boolean(data.version) && isNewerVersion(data.version, version);
+
+      if (belowMin || hasNewer) {
+        const mustForce = Boolean(data.is_mandatory) || belowMin;
+        setForceLocked(mustForce);
         setRelease(data);
+        if (mustForce) setDismissed(false);
       }
-    })();
+    }
+
+    checkReleases();
+
+    // مراقبة لحظية لأي تحديث إجباري يُنشر أثناء فتح التطبيق
+    const chan = sb
+      .channel("live_app_releases_watch")
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_releases" }, () => {
+        checkReleases();
+      })
+      .subscribe();
+
+    return () => {
+      sb.removeChannel(chan);
+    };
   }, []);
 
+  // قفل زر الرجوع في الهاتف تمامًا عند تفعيل التحديث الإجباري
   useEffect(() => {
-    if (!release?.is_mandatory || dismissed || typeof window === "undefined") return;
+    if (!release || !forceLocked || dismissed || typeof window === "undefined") return;
+    window.history.pushState({ jkForceUpdate: true }, "");
+    const onPop = () => {
+      window.history.pushState({ jkForceUpdate: true }, "");
+    };
+    window.addEventListener("popstate", onPop);
+
     const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
     let handle: any = null;
     if (appPlugin?.addListener) {
-      handle = appPlugin.addListener("backButton", () => {});
+      handle = appPlugin.addListener("backButton", () => {
+        // منع الخروج أو الرجوع نهائيًا
+      });
     }
+
     return () => {
+      window.removeEventListener("popstate", onPop);
       if (handle?.remove) handle.remove();
     };
-  }, [release, dismissed]);
+  }, [release, forceLocked, dismissed]);
 
-  if (!release || dismissed) return null;
+  if (!release || (dismissed && !forceLocked)) return null;
 
-  const isMandatory = Boolean(release.is_mandatory);
   const apkUrl =
     release.apk_url ||
     "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
 
   return (
     <div
-      className="jk-msg-menu-sheet"
       style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 999999,
+        display: "flex",
         alignItems: "center",
-        zIndex: 99999,
-        background: isMandatory ? "rgba(3, 8, 6, 0.94)" : "rgba(0, 0, 0, 0.78)",
-        backdropFilter: "blur(8px)",
+        justifyContent: "center",
+        padding: "16px",
+        background: forceLocked ? "rgba(2, 6, 5, 0.97)" : "rgba(0, 0, 0, 0.8)",
+        backdropFilter: "blur(10px)",
       }}
       onClick={() => {
-        if (!isMandatory) setDismissed(true);
+        if (!forceLocked) setDismissed(true);
       }}
     >
       <div
         className="jk-msg-menu-card"
         style={{
-          width: "92%",
+          width: "100%",
           maxWidth: "420px",
-          border: isMandatory ? "2px solid #ef4444" : "1.5px solid #10b981",
-          boxShadow: "0 24px 60px rgba(0,0,0,0.85)",
+          border: forceLocked ? "2px solid #ef4444" : "1.5px solid #10b981",
+          boxShadow: "0 28px 70px rgba(0,0,0,0.9)",
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="jk-match-top" style={{ marginBottom: "10px" }}>
-          <span className={`jk-badge ${isMandatory ? "full" : ""}`}>
-            {isMandatory ? (
+          <span className={`jk-badge ${forceLocked ? "full" : ""}`}>
+            {forceLocked ? (
               <>
                 <ShieldAlert size={13} /> {isAr ? "تحديث إجباري مطلوب" : "Mandatory Update"}
               </>
@@ -122,7 +169,7 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
               </>
             )}
           </span>
-          {!isMandatory && (
+          {!forceLocked && (
             <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setDismissed(true)}>
               <X size={14} />
             </button>
@@ -135,26 +182,26 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
             : `JOKR-KORA v${release.version} Available`}
         </h3>
 
-        <p style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: 1.55, whiteSpace: "pre-line" }}>
+        <p style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: 1.6, whiteSpace: "pre-line" }}>
           {isAr ? release.release_notes_ar || release.release_notes : release.release_notes}
         </p>
 
-        {isMandatory && (
+        {forceLocked && (
           <div
             style={{
-              padding: "8px 10px",
+              padding: "9px 12px",
               borderRadius: "10px",
-              background: "rgba(239, 68, 68, 0.14)",
-              border: "1px solid rgba(239, 68, 68, 0.35)",
+              background: "rgba(239, 68, 68, 0.16)",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
               color: "#fca5a5",
               fontSize: "12px",
-              fontWeight: 700,
+              fontWeight: 800,
               marginBottom: "12px",
             }}
           >
             {isAr
-              ? "⚠️ هذا التحديث إجباري لمواصلة استخدام التطبيق بأمان."
-              : "⚠️ You must update to continue using the app."}
+              ? "⛔ تم إيقاف الإصدار القديم. يجب تحديث التطبيق الآن للمتابعة."
+              : "⛔ This version is no longer supported. Update now to continue."}
           </div>
         )}
 
@@ -168,7 +215,7 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
           >
             <Download size={16} /> {isAr ? "تحديث التطبيق الآن" : "Update Now"}
           </a>
-          {!isMandatory && (
+          {!forceLocked && (
             <button type="button" className="jk-btn jk-btn-secondary" onClick={() => setDismissed(true)}>
               {isAr ? "لاحقًا" : "Later"}
             </button>

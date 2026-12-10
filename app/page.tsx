@@ -73,7 +73,7 @@ export default function JokrKoraApp() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
-  const [appVer, setAppVer] = useState("1.5.0");
+  const [appVer, setAppVer] = useState("1.5.1");
 
   const [screen, setScreen] = useState<
     "home" | "friends" | "create" | "match_details" | "notifications" | "profile" | "owner" | "version"
@@ -556,6 +556,69 @@ export default function JokrKoraApp() {
       sb.removeChannel(notifChan);
     };
   }, [user?.id]);
+
+  
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.history.pushState({ jkRoot: true }, "");
+
+    const handleBackStep = () => {
+      if (typeof setFriendsModalOpen === "function" && friendsModalOpen) {
+        setFriendsModalOpen(false);
+        return true;
+      }
+      if (typeof setNotifModalOpen === "function" && notifModalOpen) {
+        setNotifModalOpen(false);
+        return true;
+      }
+      if (typeof setSelectedMatchId === "function" && selectedMatchId) {
+        setSelectedMatchId(null);
+        return true;
+      }
+      if (typeof setViewingPlayerId === "function" && viewingPlayerId) {
+        setViewingPlayerId(null);
+        return true;
+      }
+      if (typeof setCreateOpen === "function" && createOpen) {
+        setCreateOpen(false);
+        return true;
+      }
+      if (typeof setActiveTab === "function" && typeof activeTab === "string" && activeTab !== "home") {
+        setActiveTab("home");
+        return true;
+      }
+      return false;
+    };
+
+    const onPopState = () => {
+      const handled = handleBackStep();
+      if (handled) {
+        window.history.pushState({ jkRoot: true }, "");
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+
+    const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
+    let capHandle: any = null;
+    if (appPlugin?.addListener) {
+      capHandle = appPlugin.addListener("backButton", ({ canGoBack }: any) => {
+        const handled = handleBackStep();
+        if (!handled) {
+          if (canGoBack) {
+            window.history.back();
+          } else if (appPlugin.minimizeApp) {
+            appPlugin.minimizeApp();
+          }
+        }
+      });
+    }
+
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      if (capHandle?.remove) capHandle.remove();
+    };
+  });
 
   if (booting) {
     return (

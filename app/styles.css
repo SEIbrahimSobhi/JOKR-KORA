@@ -1278,3 +1278,30 @@ html, body {
   padding: 10px 6px;
   text-align: center;
 }
+
+/* === الهيدر العلوي الملكي الجديد (JOKR-KORA v1.5.1) === */
+.jk-topbar,
+.jk-app-header {
+  background:
+    radial-gradient(circle at 90% 10%, rgba(251, 191, 36, 0.16), transparent 50%),
+    linear-gradient(135deg, #0b261d 0%, #06130e 100%) !important;
+  border-bottom: 1.5px solid rgba(251, 191, 36, 0.35) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+  border-radius: 0 0 20px 20px !important;
+  padding: 12px 16px !important;
+}
+
+.jk-id-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+}

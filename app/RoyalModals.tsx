@@ -88,13 +88,14 @@ export function FriendsCodeModal({
     if (!sb || !codeInput.trim()) return;
     setSearching(true);
     setFoundPlayer(null);
-    const { data, error } = await sb.rpc("lookup_player_by_code", { p_code: codeInput.trim() });
+    const { data, error } = await sb.rpc("search_players_strict", { p_query: codeInput.trim() });
     setSearching(false);
-    if (error || !data?.ok) {
-      onNotify(data?.error || (isAr ? "لا يوجد لاعب بهذا الكود" : "Player not found"), "error");
+    const list = data?.players || [];
+    if (error || !data?.ok || list.length === 0) {
+      onNotify(isAr ? "لا يوجد لاعب مطابق لهذا الاسم أو الـ ID" : "No player found with this exact Name or ID", "error");
       return;
     }
-    setFoundPlayer(data.player);
+    setFoundPlayer(list[0]);
   }
 
   async function handleFollow(targetId: string) {
@@ -116,6 +117,7 @@ export function FriendsCodeModal({
   async function handleUnfollow(targetId: string) {
     const sb = getSupabase();
     if (!sb) return;
+    setFollowingList((prev) => prev.filter((r) => r.following_id !== targetId));
     await sb.rpc("unfollow_user", { p_target_id: targetId });
     onNotify(isAr ? "تم إلغاء المتابعة" : "Unfollowed");
     loadSocial();
@@ -206,7 +208,7 @@ export function FriendsCodeModal({
             className="jk-input"
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-            placeholder={isAr ? "أدخل كود اللاعب مثل JK-A1B2C3..." : "Enter exact code JK-..."}
+            placeholder={isAr ? "ابحث بالاسم الدقيق أو الـ ID (مثل JK-ROYAL1)..." : "Exact Name or ID (JK-...)..."}
           />
           <button type="submit" className="jk-btn jk-btn-primary" disabled={searching}>
             <Search size={15} />
