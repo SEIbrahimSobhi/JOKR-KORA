@@ -348,7 +348,7 @@ html, body {
   margin-bottom: 6px;
 }
 
-.jk-input, .jk-select {
+.jk-input, .jk-select, .jk-textarea {
   width: 100%;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);

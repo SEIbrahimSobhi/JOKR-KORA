@@ -12,7 +12,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
-import { getRealInstalledVersion, isNewerVersion } from "./UpdateChecker";
+import { CURRENT_APP_BUILD, CURRENT_APP_VERSION, getRealInstalledVersion, isNewerVersion } from "./UpdateChecker";
 
 interface AppVersionScreenProps {
   isAr: boolean;
@@ -21,7 +21,7 @@ interface AppVersionScreenProps {
 }
 
 export default function AppVersionScreen({ isAr, onBack, onNotify }: AppVersionScreenProps) {
-  const [installed, setInstalled] = useState({ version: "1.4.0", build: "19" });
+  const [installed, setInstalled] = useState({ version: CURRENT_APP_VERSION, build: CURRENT_APP_BUILD });
   const [releases, setReleases] = useState<any[]>([]);
   const [checking, setChecking] = useState(false);
 
@@ -46,9 +46,10 @@ export default function AppVersionScreen({ isAr, onBack, onNotify }: AppVersionS
 
   const latest = releases.find((r) => r.active) || releases[0];
   const hasUpdate = latest && isNewerVersion(latest.version, installed.version);
-  const dlUrl = latest?.download_url?.startsWith("/")
-    ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${latest.download_url}`
-    : latest?.download_url || "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
+  const rawDl = latest?.apk_url || latest?.download_url;
+  const dlUrl = rawDl?.startsWith("/")
+    ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${rawDl}`
+    : rawDl || "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
 
   return (
     <div className="jk-screen">
@@ -134,7 +135,7 @@ export default function AppVersionScreen({ isAr, onBack, onNotify }: AppVersionS
           {isAr ? "سجل إصدارات وتحديثات التطبيق" : "Release Notes & Changelog"}
         </h4>
         {releases.length === 0 && (
-          <p className="jk-screen-subtitle">{isAr ? "الإصدار الرسمي v1.4.0" : "Official release v1.4.0"}</p>
+          <p className="jk-screen-subtitle">{isAr ? `الإصدار الرسمي v${installed.version}` : `Official release v${installed.version}`}</p>
         )}
         {releases.map((r) => (
           <div key={r.id} className="jk-list-row" style={{ alignItems: "flex-start" }}>

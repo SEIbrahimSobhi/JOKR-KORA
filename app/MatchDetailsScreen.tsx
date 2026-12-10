@@ -438,9 +438,14 @@ export default function MatchDetailsScreen({
     }
   }, [messages.length, chatOpen]);
 
-  // نشر التشكيلة تلقائيًا عند اكتمال العدد وقبل الماتش بساعتين
+  useEffect(() => {
+    autoPublishedRef.current = false;
+  }, [matchId]);
+
+  // نشر التشكيلة تلقائيًا بواسطة المنظم أو المالك فقط عند اكتمال العدد وقبل الماتش بساعتين
   useEffect(() => {
     if (!match || autoPublishedRef.current || match.lineup_published) return;
+    if (!(isOwner || match.organizer_id === currentUserId)) return;
     const startersNow = participants.filter((p) => String(p.status) === "starter");
     const capNow = match.is_external_challenge
       ? Number(match.home_team_size || 6)

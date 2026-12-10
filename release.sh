@@ -1,35 +1,47 @@
 #!/usr/bin/env bash
 set -e
 
-VERSION="${1:-1.3.1}"
-CLEAN_VER="${VERSION#v}"
+RAW_INPUT="${1:-}"
 
-echo "==> 1. تحديث رقم الإصدار إلى v${CLEAN_VER} في package.json و build.gradle..."
-node -e '
+read -r CLEAN_VER NEXT_CODE < <(node -e '
 const fs = require("fs");
-const ver = process.argv[1];
-
-// تحديث package.json
+const input = (process.argv[1] || "").replace(/^v/i, "").trim();
 const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+
+let ver = input;
+if (!ver) {
+  const parts = String(pkg.version || "1.5.1").split(".").map(n => parseInt(n, 10) || 0);
+  while (parts.length < 3) parts.push(0);
+  parts[parts.length - 1] += 1;
+  ver = parts.join(".");
+}
+
 pkg.version = ver;
 fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
 
-// تحديث versionCode و versionName في android/app/build.gradle
 const gradlePath = "android/app/build.gradle";
 let gradle = fs.readFileSync(gradlePath, "utf8");
 const codeMatch = gradle.match(/versionCode\s+(\d+)/);
-const nextCode = codeMatch ? parseInt(codeMatch[1], 10) + 1 : 4;
+const nextCode = codeMatch ? parseInt(codeMatch[1], 10) + 1 : 29;
 gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${nextCode}`);
 gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${ver}"`);
 fs.writeFileSync(gradlePath, gradle);
-console.log(`Updated Android versionCode=${nextCode}, versionName="${ver}"`);
-' "$CLEAN_VER"
 
-echo "==> 2. بناء واجهة الويب ومزامنة Capacitor..."
+const ucPath = "app/UpdateChecker.tsx";
+let uc = fs.readFileSync(ucPath, "utf8");
+uc = uc.replace(/export const CURRENT_APP_VERSION = "[^"]+";/, `export const CURRENT_APP_VERSION = "${ver}";`);
+uc = uc.replace(/export const CURRENT_APP_BUILD = "[^"]+";/, `export const CURRENT_APP_BUILD = "${nextCode}";`);
+fs.writeFileSync(ucPath, uc);
+
+console.log(`${ver} ${nextCode}`);
+' "$RAW_INPUT")
+
+echo "==> 1. تحديث الإصدار إلى v${CLEAN_VER} (Build #${NEXT_CODE})"
+npx tsc --noEmit
 npm run build
 npx cap sync android
 
-echo "==> 3. بناء ملف APK نظيف وموقّع (assembleDebug)..."
+echo "==> 2. بناء ملف APK..."
 cd android
 ./gradlew clean assembleDebug
 cd ..
@@ -43,9 +55,8 @@ cp "$SOURCE_APK" "$DEST_RELEASE"
 
 APKSIGNER=$(find "$HOME/Android/Sdk/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1)
 if [ -n "$APKSIGNER" ]; then
-  echo "==> 4. فحص توقيع وصلاحية الحزمة..."
   "$APKSIGNER" verify --verbose "$DEST_RELEASE"
 fi
 
-echo "==> تم بنجاح! ارفع الملف التالي على GitHub Releases:"
+echo "==> تم بنجاح! ملف الرفع جاهز على سطح المكتب:"
 echo "    $DEST_RELEASE"

@@ -1,0 +1,546 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Ban,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  FileText,
+  Flame,
+  Info,
+  Sparkles,
+  Trash2,
+  Unlock,
+  Users,
+} from "lucide-react";
+import { getSupabase } from "@/lib/supabase";
+
+interface OwnerConsoleScreenProps {
+  isAr: boolean;
+  onBack: () => void;
+  onNotify: (msg: string) => void;
+}
+
+function suggestNextVersion(latestVer?: string): string {
+  const clean = String(latestVer || "1.3.2").replace(/^v/i, "").trim();
+  const parts = clean.split(".").map((n) => parseInt(n, 10) || 0);
+  while (parts.length < 3) parts.push(0);
+  parts[2] += 1;
+  return `${parts[0]}.${parts[1]}.${parts[2]}`;
+}
+
+export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerConsoleScreenProps) {
+  const [tab, setTab] = useState<"users" | "logs" | "reports" | "updates">("users");
+  const [users, setUsers] = useState<any[]>([]);
+  const [reports, setReports] = useState<any[]>([]);
+  const [releases, setReleases] = useState<any[]>([]);
+  const [logs, setLogs] = useState<any[]>([]);
+
+  const [search, setSearch] = useState("");
+  const [reason, setReason] = useState("");
+  const [hours, setHours] = useState("24");
+  const [selectedUser, setSelectedUser] = useState<any>(null);
+
+  const [newVersion, setNewVersion] = useState("1.3.3");
+  const [minVersion, setMinVersion] = useState("1.0.0");
+  const [apkUrl, setApkUrl] = useState(
+    "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"
+  );
+  const [notes, setNotes] = useState("");
+  const [forceUpdate, setForceUpdate] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+
+  async function loadAll() {
+    const sb = getSupabase();
+    if (!sb) return;
+    const [uRes, rRes, relRes, logRes] = await Promise.all([
+      sb.from("profiles").select("*").order("created_at", { ascending: false }),
+      sb.from("reports").select("*").order("created_at", { ascending: false }),
+      sb.from("app_releases").select("*").order("created_at", { ascending: false }),
+      sb
+        .from("audit_logs")
+        .select("*, profiles:actor_id(display_name)")
+        .order("created_at", { ascending: false })
+        .limit(60),
+    ]);
+    if (uRes.data) setUsers(uRes.data);
+    if (rRes.data) setReports(rRes.data);
+    if (relRes.data) {
+      setReleases(relRes.data);
+      const latest = relRes.data[0];
+      if (latest?.version) {
+        setNewVersion(suggestNextVersion(latest.version));
+      }
+    }
+    if (logRes.data) setLogs(logRes.data);
+  }
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  async function moderateUser(targetId: string, action: string) {
+    const sb = getSupabase();
+    if (!sb) return;
+    const hrs = Math.max(1, parseInt(hours, 10) || 24);
+    const { data, error } = await sb.rpc("admin_moderate_user", {
+      p_target_id: targetId,
+      p_action: action,
+      p_reason: reason.trim() || null,
+      p_duration_hours: hrs,
+    });
+    if (error || !data?.ok) {
+      onNotify(isAr ? `فشل تنفيذ الإجراء: ${data?.error || error?.message}` : "Action failed");
+      return;
+    }
+    const labels: Record<string, string> = {
+      warn: "تم إرسال إنذار رسمي للمستخدم",
+      violation: "تم تسجيل مخالفة على المستخدم",
+      suspend: `تم إيقاف الحساب مؤقتًا لمدة ${hrs} ساعة`,
+      ban: "تم تبنيد الحساب نهائيًا بنجاح",
+      unban: "تم فك الحظر وإعادة تفعيل الحساب",
+    };
+    onNotify(isAr ? labels[action] || "تم تنفيذ الإجراء" : "Moderation applied");
+    setReason("");
+    setSelectedUser(null);
+    loadAll();
+  }
+
+  function appendNoteTemplate(prefix: string) {
+    setNotes((prev) => (prev.trim() ? `${prev.trim()}\n${prefix}` : prefix));
+  }
+
+  async function publishUpdate(e: React.FormEvent) {
+    e.preventDefault();
+    const sb = getSupabase();
+    if (!sb) return;
+    setPublishing(true);
+    const cleanVer = newVersion.replace(/^v/i, "").trim();
+    const cleanUrl = apkUrl.trim().startsWith("/")
+      ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${apkUrl.trim()}`
+      : apkUrl.trim();
+    const finalNotes = notes.trim() || `تحديث جديد لتطبيق JOKR KORA v${cleanVer}`;
+
+    const { error } = await sb.from("app_releases").insert({
+      version: cleanVer,
+      minimum_supported_version: minVersion.replace(/^v/i, "").trim() || "1.0.0",
+      download_url: cleanUrl,
+      release_notes: finalNotes,
+      release_notes_ar: finalNotes,
+      force_update: forceUpdate,
+      active: true,
+    });
+
+    setPublishing(false);
+    if (error) {
+      onNotify(error.message);
+      return;
+    }
+    onNotify(isAr ? `تم نشر التحديث v${cleanVer} بنجاح!` : `Update v${cleanVer} pushed!`);
+    setNotes("");
+    loadAll();
+  }
+
+  function formatAuditAction(item: any): string {
+    const actor = item.profiles?.display_name || (isAr ? "مستخدم" : "User");
+    const meta = item.metadata || {};
+    const act = String(item.action || "");
+
+    if (act === "create_match") return `${actor} أنشأ حجزًا جديدًا: "${meta.title || ""}" في ${meta.venue || ""}`;
+    if (act === "join_match")
+      return `${meta.player || actor} سجّل في مباراة (${meta.status === "starter" ? "أساسي" : "انتظار"})`;
+    if (act === "withdraw_match") return `${meta.player || actor} اعتذر عن حضور مباراة`;
+    if (act === "admin_warn") return `${actor} وجّه إنذارًا رسميًا لأحد الأعضاء`;
+    if (act === "admin_violation") return `${actor} سجّل مخالفة على عضو`;
+    if (act === "admin_suspend" || act === "user_suspend")
+      return `${actor} أوقف حساب عضو مؤقتًا (${meta.duration_hours || 24} ساعة)`;
+    if (act === "admin_ban" || act === "user_ban") return `${actor} حظر حساب عضو نهائيًا`;
+    if (act === "admin_unban" || act === "user_unban") return `${actor} فك الحظر عن عضو`;
+    if (act === "assign_assistant") return `${actor} عيّن مساعدًا لإدارة مباراة`;
+    if (act === "remove_assistant") return `${actor} أزال صلاحية مساعد مباراة`;
+    return `${actor} — ${act}`;
+  }
+
+  const filteredUsers = users.filter((u) =>
+    (u.display_name || "").toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="jk-screen">
+      <div className="jk-screen-header">
+        <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={onBack}>
+          {isAr ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          {isAr ? "رجوع" : "Back"}
+        </button>
+        <span className="jk-badge">Ibrahim Sobhy · Owner Control</span>
+      </div>
+
+      <div className="jk-tabs" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+        <button
+          type="button"
+          className={`jk-tab ${tab === "users" ? "active" : ""}`}
+          onClick={() => setTab("users")}
+        >
+          <Users size={13} /> {isAr ? `الأعضاء (${users.length})` : "Users"}
+        </button>
+        <button
+          type="button"
+          className={`jk-tab ${tab === "logs" ? "active" : ""}`}
+          onClick={() => setTab("logs")}
+        >
+          <FileText size={13} /> {isAr ? `النشاطات (${logs.length})` : "Activity"}
+        </button>
+        <button
+          type="button"
+          className={`jk-tab ${tab === "reports" ? "active" : ""}`}
+          onClick={() => setTab("reports")}
+        >
+          <Info size={13} /> {isAr ? `البلاغات (${reports.length})` : "Reports"}
+        </button>
+        <button
+          type="button"
+          className={`jk-tab ${tab === "updates" ? "active" : ""}`}
+          onClick={() => setTab("updates")}
+        >
+          <Download size={13} /> {isAr ? "تحديث" : "OTA"}
+        </button>
+      </div>
+
+      {tab === "users" && (
+        <div className="jk-card">
+          <div className="jk-field">
+            <input
+              className="jk-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={isAr ? "ابحث عن عضو بالاسم..." : "Search user..."}
+            />
+          </div>
+
+          {selectedUser && (
+            <div className="jk-card" style={{ borderColor: "var(--accent)", background: "var(--bg-primary)" }}>
+              <div className="jk-match-top">
+                <h4 style={{ margin: 0 }}>
+                  {isAr ? `إجراءات ضد: ${selectedUser.display_name}` : `Sanction: ${selectedUser.display_name}`}
+                </h4>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-sm"
+                  onClick={() => setSelectedUser(null)}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="jk-field">
+                <label className="jk-label">{isAr ? "سبب الإنذار أو الحظر" : "Reason"}</label>
+                <input
+                  className="jk-input"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder={isAr ? "اكتب السبب ليظهر للمستخدم..." : "Reason..."}
+                />
+              </div>
+              <div className="jk-field">
+                <label className="jk-label">{isAr ? "عدد ساعات الإيقاف المؤقت" : "Suspension Hours"}</label>
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <input
+                    className="jk-input"
+                    type="number"
+                    min={1}
+                    max={8760}
+                    value={hours}
+                    onChange={(e) => setHours(e.target.value)}
+                  />
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("1")}>
+                    1س
+                  </button>
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("24")}>
+                    24س
+                  </button>
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("168")}>
+                    أسبوع
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-warn jk-btn-sm"
+                  onClick={() => moderateUser(selectedUser.id, "warn")}
+                >
+                  <AlertTriangle size={14} /> {isAr ? "إنذار رسمي" : "Warn"}
+                </button>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-warn jk-btn-sm"
+                  onClick={() => moderateUser(selectedUser.id, "violation")}
+                >
+                  <Flame size={14} /> {isAr ? "مخالفة" : "Violation"}
+                </button>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-danger jk-btn-sm"
+                  onClick={() => moderateUser(selectedUser.id, "suspend")}
+                >
+                  <Clock size={14} /> {isAr ? `إيقاف ${hours} ساعة` : `Suspend ${hours}h`}
+                </button>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-danger jk-btn-sm"
+                  onClick={() => moderateUser(selectedUser.id, "ban")}
+                >
+                  <Ban size={14} /> {isAr ? "تبنيد دائم" : "Permanent Ban"}
+                </button>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-primary jk-btn-sm"
+                  onClick={() => moderateUser(selectedUser.id, "unban")}
+                >
+                  <Unlock size={14} /> {isAr ? "فك الحظر" : "Unban"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {filteredUsers.map((u) => {
+            const st = u.account_status || "active";
+            return (
+              <div key={u.id} className="jk-list-row">
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                    <b>{u.display_name}</b>
+                    {u.role === "owner" && <span className="jk-badge">المالك</span>}
+                    {st === "banned" && <span className="jk-badge danger">محظور نهائيًا</span>}
+                    {st === "suspended" && <span className="jk-badge danger">موقوف مؤقتًا</span>}
+                    {st === "warned" && <span className="jk-badge warn">إنذارات: {u.warnings_count}</span>}
+                  </div>
+                  <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
+                    {u.ban_reason || (st === "active" ? (isAr ? "نشط" : "Active") : st)}
+                  </div>
+                </div>
+                {u.role !== "owner" && (
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-secondary jk-btn-sm"
+                    style={{ flexShrink: 0 }}
+                    onClick={() => setSelectedUser(u)}
+                  >
+                    {isAr ? "إدارة" : "Manage"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === "logs" && (
+        <div className="jk-card">
+          <div className="jk-match-top">
+            <h4 style={{ margin: 0 }}>{isAr ? "مراقبة تحركات ونشاط المستخدمين" : "Live User Activity"}</h4>
+            <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={loadAll}>
+              {isAr ? "تحديث" : "Refresh"}
+            </button>
+          </div>
+          {logs.length === 0 && (
+            <p className="jk-screen-subtitle">{isAr ? "لا توجد نشاطات مسجلة بعد." : "No activity yet."}</p>
+          )}
+          {logs.map((item) => (
+            <div key={item.id} className="jk-list-row" style={{ fontSize: "12.5px" }}>
+              <div>{formatAuditAction(item)}</div>
+              <span style={{ color: "var(--text-secondary)", flexShrink: 0 }}>
+                {new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "reports" && (
+        <div className="jk-card">
+          <h4 style={{ margin: "0 0 12px" }}>{isAr ? "بلاغات المستخدمين" : "Reports"}</h4>
+          {reports.length === 0 && (
+            <p className="jk-screen-subtitle">{isAr ? "لا توجد بلاغات حاليًا." : "No reports."}</p>
+          )}
+          {reports.map((rep) => (
+            <div key={rep.id} className="jk-card" style={{ background: "var(--bg-primary)" }}>
+              <div className="jk-match-top">
+                <b style={{ color: "var(--accent-bright)" }}>{rep.reason}</b>
+                <span className="jk-badge">{rep.status}</span>
+              </div>
+              <p style={{ margin: "6px 0 10px", fontSize: "13px" }}>{rep.details}</p>
+              <button
+                type="button"
+                className="jk-btn jk-btn-primary jk-btn-sm"
+                onClick={async () => {
+                  const sb = getSupabase();
+                  await sb
+                    ?.from("reports")
+                    .update({ status: "resolved", admin_response: "تمت المعالجة" })
+                    .eq("id", rep.id);
+                  loadAll();
+                }}
+              >
+                <CheckCircle2 size={14} /> {isAr ? "إغلاق البلاغ" : "Resolve"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "updates" && (
+        <div>
+          <form className="jk-card" onSubmit={publishUpdate}>
+            <div className="jk-match-top">
+              <h4 style={{ margin: 0 }}>{isAr ? "إرسال تحديث جديد للاعبين" : "Push OTA Update"}</h4>
+              <span className="jk-badge">
+                <Sparkles size={12} /> v{newVersion.replace(/^v/i, "")}
+              </span>
+            </div>
+
+            <div className="jk-row-2">
+              <div className="jk-field">
+                <label className="jk-label">{isAr ? "رقم الإصدار الجديد (تلقائي)" : "New Version"}</label>
+                <input
+                  className="jk-input"
+                  value={newVersion}
+                  onChange={(e) => setNewVersion(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="jk-field">
+                <label className="jk-label">{isAr ? "أقل إصدار مدعوم" : "Min Version"}</label>
+                <input
+                  className="jk-input"
+                  value={minVersion}
+                  onChange={(e) => setMinVersion(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="jk-field">
+              <label className="jk-label">{isAr ? "رابط التحميل المباشر (جاهز تلقائيًا)" : "Direct APK URL"}</label>
+              <input className="jk-input" value={apkUrl} onChange={(e) => setApkUrl(e.target.value)} required />
+            </div>
+
+            <div className="jk-field">
+              <label className="jk-label">{isAr ? "إضافة سريعة لمميزات التحديث:" : "Quick Note Templates:"}</label>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" }}>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-sm"
+                  onClick={() => appendNoteTemplate("✨ ميزة جديدة: ")}
+                >
+                  + ميزة جديدة
+                </button>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-sm"
+                  onClick={() => appendNoteTemplate("🛠️ إصلاح: ")}
+                >
+                  + إصلاح خطأ
+                </button>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-sm"
+                  onClick={() => appendNoteTemplate("⚡ تحسين السرعة والتصميم: ")}
+                >
+                  + تحسين الأداء
+                </button>
+              </div>
+              <textarea
+                className="jk-input"
+                rows={4}
+                style={{ resize: "vertical", minHeight: "86px" }}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={isAr ? "اكتب ما الجديد في هذا الإصدار ليظهر للاعبين..." : "What is new in this release..."}
+              />
+            </div>
+
+            {/* معاينة حية لشكل النافذة عند اللاعبين */}
+            <div
+              style={{
+                padding: "12px",
+                borderRadius: "12px",
+                background: "var(--bg-primary)",
+                border: "1px dashed var(--accent)",
+                marginBottom: "14px",
+              }}
+            >
+              <div style={{ fontSize: "11px", color: "var(--accent-bright)", fontWeight: 800, marginBottom: "4px" }}>
+                {isAr ? "معاينة حية لنافذة التحديث على هواتف اللاعبين:" : "Live Popup Preview:"}
+              </div>
+              <div style={{ fontWeight: 900, fontSize: "15px", marginBottom: "4px" }}>
+                يتوفر إصدار جديد من JOKR KORA (v{newVersion.replace(/^v/i, "")})
+              </div>
+              <div style={{ fontSize: "12.5px", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
+                {notes.trim() || `تحديث جديد لتطبيق JOKR KORA v${newVersion.replace(/^v/i, "")}`}
+              </div>
+            </div>
+
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", marginBottom: "14px" }}>
+              <input type="checkbox" checked={forceUpdate} onChange={(e) => setForceUpdate(e.target.checked)} />
+              <span>{isAr ? "تحديث إجباري" : "Force update"}</span>
+            </label>
+
+            <button type="submit" className="jk-btn jk-btn-primary jk-btn-full" disabled={publishing}>
+              <Download size={16} /> {isAr ? "نشر التحديث الآن للجميع" : "Publish Update"}
+            </button>
+          </form>
+
+          {releases.length > 0 && (
+            <div className="jk-card">
+              <h4 style={{ margin: "0 0 10px" }}>{isAr ? "الإصدارات المنشورة السابقة" : "Published Releases"}</h4>
+              {releases.map((rel) => (
+                <div key={rel.id} className="jk-list-row" style={{ alignItems: "flex-start" }}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <b>v{rel.version}</b>
+                      <span className={`jk-badge ${rel.active ? "" : "danger"}`}>
+                        {rel.active ? (isAr ? "مفعّل" : "Active") : isAr ? "متوقف" : "Inactive"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "3px", whiteSpace: "pre-line" }}>
+                      {rel.release_notes_ar || rel.release_notes}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: "5px", flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="jk-btn jk-btn-secondary jk-btn-sm"
+                      onClick={async () => {
+                        const sb = getSupabase();
+                        await sb?.from("app_releases").update({ active: !rel.active }).eq("id", rel.id);
+                        loadAll();
+                      }}
+                    >
+                      {rel.active ? (isAr ? "إيقاف" : "Disable") : isAr ? "تفعيل" : "Enable"}
+                    </button>
+                    <button
+                      type="button"
+                      className="jk-btn jk-btn-danger jk-btn-sm"
+                      onClick={async () => {
+                        const sb = getSupabase();
+                        await sb?.from("app_releases").delete().eq("id", rel.id);
+                        onNotify(isAr ? "تم حذف الإصدار" : "Deleted");
+                        loadAll();
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

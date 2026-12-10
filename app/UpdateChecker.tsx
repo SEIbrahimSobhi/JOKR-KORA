@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { Download, ShieldAlert, Sparkles, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
-export const CURRENT_APP_VERSION = "1.5.1";
-export const CURRENT_APP_BUILD = "28";
+export const CURRENT_APP_VERSION = "1.5.2";
+export const CURRENT_APP_BUILD = "31";
 
 export function incrementPatchVersion(ver?: string | null): string {
   const clean = String(ver || CURRENT_APP_VERSION).replace(/^v/i, "").trim();
@@ -73,13 +73,13 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
 
       if (!data) return;
 
-      const belowMin =
-        Boolean(data.min_supported_version) &&
-        isNewerVersion(data.min_supported_version, version);
+      const minVer = data.min_supported_version || data.minimum_supported_version;
+      const isMandatory = Boolean(data.is_mandatory ?? data.force_update);
+      const belowMin = Boolean(minVer) && isNewerVersion(minVer, version);
       const hasNewer = Boolean(data.version) && isNewerVersion(data.version, version);
 
       if (belowMin || hasNewer) {
-        const mustForce = Boolean(data.is_mandatory) || belowMin;
+        const mustForce = isMandatory || belowMin;
         setForceLocked(mustForce);
         setRelease(data);
         if (mustForce) setDismissed(false);
@@ -126,9 +126,12 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
 
   if (!release || (dismissed && !forceLocked)) return null;
 
-  const apkUrl =
-    release.apk_url ||
-    "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
+  const rawApkUrl = release.apk_url || release.download_url || "";
+  const apkUrl = rawApkUrl
+    ? rawApkUrl.startsWith("/")
+      ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${rawApkUrl}`
+      : rawApkUrl
+    : "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
 
   return (
     <div

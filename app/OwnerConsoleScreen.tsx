@@ -26,7 +26,7 @@ interface OwnerConsoleScreenProps {
 }
 
 function suggestNextVersion(latestVer?: string): string {
-  const clean = String(latestVer || "1.3.2").replace(/^v/i, "").trim();
+  const clean = String(latestVer || "1.5.1").replace(/^v/i, "").trim();
   const parts = clean.split(".").map((n) => parseInt(n, 10) || 0);
   while (parts.length < 3) parts.push(0);
   parts[2] += 1;
@@ -45,7 +45,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
   const [hours, setHours] = useState("24");
   const [selectedUser, setSelectedUser] = useState<any>(null);
 
-  const [newVersion, setNewVersion] = useState("1.3.3");
+  const [newVersion, setNewVersion] = useState("1.5.2");
   const [minVersion, setMinVersion] = useState("1.0.0");
   const [apkUrl, setApkUrl] = useState(
     "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"

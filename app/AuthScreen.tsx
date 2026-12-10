@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff, Languages, Moon, Sun, Volleyball } from "lucide-react";
+import { Eye, EyeOff, Languages, Moon, Sun, Trophy } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
 interface AuthScreenProps {
@@ -110,8 +110,8 @@ export default function AuthScreen({
       </div>
 
       <div style={{ textAlign: "center", marginBottom: "22px" }}>
-        <div className="jk-auth-logo">
-          <Volleyball size={34} />
+        <div className="jk-crest-orb">
+          <Trophy size={34} />
         </div>
         <h1 style={{ margin: "0 0 6px", fontSize: "26px", fontWeight: 900 }}>
           JOKR <span style={{ color: "var(--accent-bright)" }}>KORA</span>

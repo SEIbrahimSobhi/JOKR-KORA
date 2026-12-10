@@ -31,17 +31,15 @@ import {
   Users,
 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
-import { subscribeToExternalNotifications, requestAppNotificationPermission } from "@/lib/nativeNotifications";
 import AuthScreen from "./AuthScreen";
 import CenterFeedback from "./CenterFeedback";
 import FriendsScreen from "./FriendsScreen";
 import LegalModal from "./LegalModal";
 import MatchDetailsScreen from "./MatchDetailsScreen";
-import { FriendsCodeModal, NotificationsBulkModal } from "./RoyalModals";
 import OwnerConsoleScreen from "./OwnerConsoleScreen";
 import PlayerProfileModal from "./PlayerProfileModal";
 import AppVersionScreen from "./AppVersionScreen";
-import { getRealInstalledVersion } from "./UpdateChecker";
+import { CURRENT_APP_VERSION, getRealInstalledVersion } from "./UpdateChecker";
 
 const CapApp = registerPlugin<any>("App");
 
@@ -73,7 +71,7 @@ export default function JokrKoraApp() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
-  const [appVer, setAppVer] = useState("1.5.1");
+  const [appVer, setAppVer] = useState(CURRENT_APP_VERSION);
 
   const [screen, setScreen] = useState<
     "home" | "friends" | "create" | "match_details" | "notifications" | "profile" | "owner" | "version"
@@ -93,10 +91,7 @@ export default function JokrKoraApp() {
   const [inviteInput, setInviteInput] = useState("");
   const [toastMsg, setToastMsg] = useState("");
   const [toastType, setToastType] = useState<"success" | "error">("success");
-  const [friendsModalOpen, setFriendsModalOpen] = useState(false);
-  const [notifModalOpen, setNotifModalOpen] = useState(false);
-  const [myRealMatchesCount, setMyRealMatchesCount] = useState<number>(0);
-  const [ghPendingRelease, setGhPendingRelease] = useState<{ version: string; url: string; notes: string } | null>(null);
+
 
   // حقول إنشاء حجز
   const [mTitle, setMTitle] = useState("ماتش الخميس");
@@ -104,7 +99,7 @@ export default function JokrKoraApp() {
   const [customVenue, setCustomVenue] = useState("");
   const [customToken, setCustomToken] = useState("");
   const [mCost, setMCost] = useState("240");
-  const [mDate, setMDate] = useState("2026-12-10");
+  const [mDate, setMDate] = useState(() => new Date(Date.now() + 86400000).toLocaleDateString("en-CA"));
   const [mTime, setMTime] = useState("19:00");
   const [mRecurring, setMRecurring] = useState(true);
   const [mHomeSize, setMHomeSize] = useState("6");
@@ -454,17 +449,18 @@ export default function JokrKoraApp() {
     }
 
     sb?.from("app_releases")
-      .select("download_url")
+      .select("*")
       .eq("active", true)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle()
       .then(({ data }: any) => {
-        if (data?.download_url) {
+        const rawUrl = data?.apk_url || data?.download_url;
+        if (rawUrl) {
           setLatestApkUrl(
-            data.download_url.startsWith("/")
-              ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${data.download_url}`
-              : data.download_url
+            rawUrl.startsWith("/")
+              ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${rawUrl}`
+              : rawUrl
           );
         }
       });
@@ -558,47 +554,7 @@ export default function JokrKoraApp() {
   }, [user?.id]);
 
   
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    window.history.pushState({ jkRoot: true }, "");
 
-    const handleBackStep = () => {
-      if (friendsModalOpen) { setFriendsModalOpen(false); return true; }
-      if (notifModalOpen) { setNotifModalOpen(false); return true; }
-      if (activeMatchId) { setActiveMatchId(null); return true; }
-      if (inspectPlayerId) { setInspectPlayerId(null); return true; }
-      return false;
-    };
-
-    const onPopState = () => {
-      const handled = handleBackStep();
-      if (handled) {
-        window.history.pushState({ jkRoot: true }, "");
-      }
-    };
-
-    window.addEventListener("popstate", onPopState);
-
-    const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
-    let capHandle: any = null;
-    if (appPlugin?.addListener) {
-      capHandle = appPlugin.addListener("backButton", ({ canGoBack }: any) => {
-        const handled = handleBackStep();
-        if (!handled) {
-          if (canGoBack) {
-            window.history.back();
-          } else if (appPlugin.minimizeApp) {
-            appPlugin.minimizeApp();
-          }
-        }
-      });
-    }
-
-    return () => {
-      window.removeEventListener("popstate", onPopState);
-      if (capHandle?.remove) capHandle.remove();
-    };
-  });
 
   if (booting) {
     return (
