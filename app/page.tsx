@@ -36,6 +36,7 @@ import CenterFeedback from "./CenterFeedback";
 import FriendsScreen from "./FriendsScreen";
 import LegalModal from "./LegalModal";
 import MatchDetailsScreen from "./MatchDetailsScreen";
+import { FriendsCodeModal, NotificationsBulkModal } from "./RoyalModals";
 import OwnerConsoleScreen from "./OwnerConsoleScreen";
 import PlayerProfileModal from "./PlayerProfileModal";
 import AppVersionScreen from "./AppVersionScreen";
@@ -71,7 +72,7 @@ export default function JokrKoraApp() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
-  const [appVer, setAppVer] = useState("1.3.3");
+  const [appVer, setAppVer] = useState("1.4.0");
 
   const [screen, setScreen] = useState<
     "home" | "friends" | "create" | "match_details" | "notifications" | "profile" | "owner" | "version"
@@ -91,13 +92,17 @@ export default function JokrKoraApp() {
   const [inviteInput, setInviteInput] = useState("");
   const [toastMsg, setToastMsg] = useState("");
   const [toastType, setToastType] = useState<"success" | "error">("success");
+  const [friendsModalOpen, setFriendsModalOpen] = useState(false);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
+  const [myRealMatchesCount, setMyRealMatchesCount] = useState<number>(0);
+  const [ghPendingRelease, setGhPendingRelease] = useState<{ version: string; url: string; notes: string } | null>(null);
 
   // حقول إنشاء حجز
   const [mTitle, setMTitle] = useState("ماتش الخميس");
   const [mVenue, setMVenue] = useState("ملعب أبو قلب");
   const [customVenue, setCustomVenue] = useState("");
   const [customToken, setCustomToken] = useState("");
-  const [mCost, setMCost] = useState("300");
+  const [mCost, setMCost] = useState("240");
   const [mDate, setMDate] = useState("2026-12-10");
   const [mTime, setMTime] = useState("19:00");
   const [mRecurring, setMRecurring] = useState(true);
@@ -835,6 +840,12 @@ export default function JokrKoraApp() {
               </h3>
               <button type="button" className="jk-btn jk-btn-primary jk-btn-sm" onClick={() => navigateTo("create")}>
                 + {isAr ? "حجز جديد" : "New Match"}
+          </button>
+          <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setFriendsModalOpen(true)}>
+            👥 {isAr ? "الأصدقاء" : "Friends"}
+          </button>
+          <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setNotifModalOpen(true)}>
+            🔔
               </button>
             </div>
 
@@ -981,7 +992,7 @@ export default function JokrKoraApp() {
                     min={0}
                     value={mCost}
                     onChange={(e) => setMCost(e.target.value)}
-                    placeholder="300"
+                    placeholder="240"
                   />
                 </div>
                 <div className="jk-field">

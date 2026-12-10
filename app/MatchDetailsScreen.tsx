@@ -14,16 +14,17 @@ import {
   CloudRain,
   Coins,
   Copy,
+  Crown,
   Edit3,
   Flame,
   History,
+  Image as ImageIcon,
   Link2,
   Lock,
   MapPin,
   MoreVertical,
   Pin,
   Repeat,
-  Reply,
   Send,
   Settings,
   Share2,
@@ -43,6 +44,7 @@ import {
   X,
 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
+import { MatchPosterModal } from "./RoyalModals";
 
 interface MatchDetailsScreenProps {
   matchId: string;
@@ -93,6 +95,8 @@ export default function MatchDetailsScreen({
 }: MatchDetailsScreenProps) {
   const [subTab, setSubTab] = useState<"squad" | "lineup" | "motm" | "manage">("squad");
   const [chatOpen, setChatOpen] = useState(false);
+  const [onlineDrawerOpen, setOnlineDrawerOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [chatAdminOpen, setChatAdminOpen] = useState(false);
   const [stickerOpen, setStickerOpen] = useState(false);
   const [pollModalOpen, setPollModalOpen] = useState(false);
@@ -108,15 +112,16 @@ export default function MatchDetailsScreen({
   const [weatherCancelReason, setWeatherCancelReason] = useState(
     "تم إلغاء لعب اليوم بسبب سوء الأحوال الجوية واعتذار إدارة الملعب 🌧️"
   );
-  const [ratingModalOpen, setRatingModalOpen] = useState(false);
-  const [myRating, setMyRating] = useState(5);
-  const [myRatingNote, setMyRatingNote] = useState("");
-  const [ratingsList, setRatingsList] = useState<any[]>([]);
   const [weatherInfo, setWeatherInfo] = useState<{ temp: number; label: string } | null>(null);
 
-  const [myFriends, setMyFriends] = useState<any[]>([]);
+  // تقييم اللاعبين لبعضهم 1-10 + تتويج رجل المباراة من المالك
+  const [peerRatings, setPeerRatings] = useState<any[]>([]);
+  const [ownerMotmTitle, setOwnerMotmTitle] = useState("رجل المباراة 👑");
+
+  const [mutualFriends, setMutualFriends] = useState<any[]>([]);
+  const [myAccessRow, setMyAccessRow] = useState<any>(null);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
-  const [onlineCount, setOnlineCount] = useState(1);
+  const [onlineUsers, setOnlineUsers] = useState<Array<{ userId: string; name: string; avatar?: string }>>([]);
   const [isChatMuted, setIsChatMuted] = useState(false);
 
   const [activeMsgMenu, setActiveMsgMenu] = useState<any>(null);
@@ -178,6 +183,32 @@ export default function MatchDetailsScreen({
     }
   }, [matchId]);
 
+  // منع تجميد زر الرجوع عند فتح الشات بملء الشاشة
+  function openChatSafely() {
+    setChatOpen(true);
+    if (typeof window !== "undefined") {
+      window.history.pushState({ jkChatOpen: true }, "");
+    }
+  }
+
+  function closeChatSafely() {
+    setChatOpen(false);
+    setOnlineDrawerOpen(false);
+    setActiveMsgMenu(null);
+  }
+
+  useEffect(() => {
+    function onPopState() {
+      if (chatOpen) {
+        setChatOpen(false);
+        setOnlineDrawerOpen(false);
+        setActiveMsgMenu(null);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [chatOpen]);
+
   async function fetchAccurateWeather(isoKickoff: string) {
     try {
       const target = new Date(isoKickoff);
@@ -206,7 +237,7 @@ export default function MatchDetailsScreen({
     if (!sb) return;
     if (!silent) setLoading(true);
 
-    const [mRes, pRpc, msgRes, astRes, voteRes, prefsRes, ratingsRes] = await Promise.all([
+    const [mRes, pRpc, msgRes, astRes, voteRes, prefsRes, peerRateRes, accessRes] = await Promise.all([
       sb.from("matches").select("*").eq("id", matchId).single(),
       sb.rpc("get_match_participants", { p_match_id: matchId }),
       sb
@@ -218,7 +249,8 @@ export default function MatchDetailsScreen({
       sb.from("match_assistants").select("*, profiles:user_id(display_name)").eq("match_id", matchId),
       sb.from("motm_votes").select("*").eq("match_id", matchId),
       sb.from("match_teammate_prefs").select("*").eq("match_id", matchId),
-      sb.from("match_ratings").select("*").eq("match_id", matchId),
+      sb.from("match_player_ratings").select("*").eq("match_id", matchId),
+      sb.from("match_access").select("*").eq("match_id", matchId).eq("user_id", currentUserId).maybeSingle(),
     ]);
 
     let finalParts: any[] = Array.isArray(pRpc.data) ? pRpc.data : [];
@@ -234,12 +266,14 @@ export default function MatchDetailsScreen({
     }
 
     setParticipants(finalParts);
+    if (accessRes.data) setMyAccessRow(accessRes.data);
+    if (peerRateRes.data) setPeerRatings(peerRateRes.data);
 
     const userIds = Array.from(new Set(finalParts.map((x: any) => x.user_id).filter(Boolean)));
     if (userIds.length > 0) {
       const { data: profs } = await sb
         .from("profiles")
-        .select("id, display_name, avatar_url, position, role")
+        .select("id, display_name, avatar_url, position, role, is_owner, custom_title")
         .in("id", userIds);
       if (profs) {
         const map: Record<string, any> = {};
@@ -249,6 +283,17 @@ export default function MatchDetailsScreen({
         setProfilesMap(map);
       }
     }
+
+    // جلب الأصدقاء المتبادلين لدعوتهم أو إضافتهم
+    const [fOut, fIn] = await Promise.all([
+      sb
+        .from("user_follows")
+        .select("following_id, is_favorite, friend:following_id(id, display_name, avatar_url, position)")
+        .eq("follower_id", currentUserId),
+      sb.from("user_follows").select("follower_id").eq("following_id", currentUserId),
+    ]);
+    const inSet = new Set((fIn.data || []).map((x: any) => x.follower_id));
+    setMutualFriends((fOut.data || []).filter((x: any) => inSet.has(x.following_id) && x.friend));
 
     if (mRes.data) {
       setMatch(mRes.data);
@@ -270,16 +315,6 @@ export default function MatchDetailsScreen({
         setEditExternalChallenge(Boolean(mRes.data.is_external_challenge));
       }
 
-      if (mRes.data.organizer_id === currentUserId) {
-        const { data: fData } = await sb
-          .from("user_friends")
-          .select("*, friend:friend_id(id, display_name, avatar_url, position)")
-          .eq("user_id", currentUserId)
-          .order("is_favorite", { ascending: false });
-        if (fData) setMyFriends(fData);
-      }
-
-      // جلب سجل المواجهات المباشرة السابقة
       const { data: hist } = await sb
         .from("matches")
         .select("id, title, starts_at, home_score, away_score, is_external_challenge, lineup_snapshot")
@@ -305,7 +340,6 @@ export default function MatchDetailsScreen({
         setSelectedPrefs(mineP.preferred_user_ids);
       }
     }
-    if (ratingsRes.data) setRatingsList(ratingsRes.data);
     if (astRes.data) {
       setAssistants(astRes.data);
       setMyAssistant(astRes.data.find((a: any) => a.user_id === currentUserId) || null);
@@ -348,6 +382,11 @@ export default function MatchDetailsScreen({
         { event: "*", schema: "public", table: "motm_votes", filter: `match_id=eq.${matchId}` },
         () => loadAll(true)
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "match_player_ratings", filter: `match_id=eq.${matchId}` },
+        () => loadAll(true)
+      )
       .subscribe();
 
     const typingChan = sb.channel(`typing_${matchId}`, {
@@ -365,7 +404,19 @@ export default function MatchDetailsScreen({
       })
       .on("presence", { event: "sync" }, () => {
         const state = typingChan.presenceState();
-        setOnlineCount(Math.max(1, Object.keys(state).length));
+        const list: Array<{ userId: string; name: string; avatar?: string }> = [];
+        Object.entries(state).forEach(([uid, presences]: [string, any]) => {
+          const first = Array.isArray(presences) ? presences[0] : null;
+          list.push({
+            userId: uid,
+            name: first?.name || (uid === currentUserId ? currentUserName : "لاعب"),
+            avatar: first?.avatar,
+          });
+        });
+        if (list.length === 0) {
+          list.push({ userId: currentUserId, name: currentUserName });
+        }
+        setOnlineUsers(list);
       })
       .subscribe(async (status: string) => {
         if (status === "SUBSCRIBED") {
@@ -414,9 +465,11 @@ export default function MatchDetailsScreen({
 
   const isCreator = match.organizer_id === currentUserId;
   const isOrganizer = isOwner || isCreator;
-  const canManageSquad = isOrganizer || Boolean(myAssistant?.can_manage_participants);
-  const canModChat = isOrganizer || Boolean(myAssistant?.can_moderate_chat);
-  const canManageDetails = isOrganizer || Boolean(myAssistant?.can_manage_details);
+  const accessPerms = myAccessRow?.permissions || {};
+  const canShareMatch = isOrganizer || Boolean(accessPerms.can_share) || Boolean(myAssistant?.can_manage_participants);
+  const canManageSquad = isOrganizer || Boolean(accessPerms.can_manage_players) || Boolean(myAssistant?.can_manage_participants);
+  const canModChat = isOrganizer || Boolean(accessPerms.can_manage_chat) || Boolean(myAssistant?.can_moderate_chat);
+  const canManageDetails = isOrganizer || Boolean(accessPerms.can_manage_details) || Boolean(myAssistant?.can_manage_details);
 
   const starters = participants.filter((p) => String(p.status) === "starter");
   const waitlist = participants.filter((p) => String(p.status) === "waitlist");
@@ -445,8 +498,8 @@ export default function MatchDetailsScreen({
     match.away_score !== null &&
     match.away_score !== undefined;
 
-  let motmWinnerId: string | null = null;
-  if (votes.length > 0) {
+  let motmWinnerId: string | null = match.motm_user_id || null;
+  if (!motmWinnerId && votes.length > 0) {
     const counts: Record<string, number> = {};
     votes.forEach((v) => {
       counts[v.candidate_user_id] = (counts[v.candidate_user_id] || 0) + 1;
@@ -569,6 +622,20 @@ export default function MatchDetailsScreen({
     );
   }
 
+  async function handleInviteFriend(friendUserId: string) {
+    const sb = getSupabase();
+    if (!sb) return;
+    const { data, error } = await sb.rpc("invite_mutual_friends_to_match", {
+      p_match_id: matchId,
+      p_friend_ids: [friendUserId],
+    });
+    if (error || !data?.ok) {
+      onNotify(data?.error || "تعذرت الدعوة", "error");
+      return;
+    }
+    onNotify(isAr ? "تم إرسال دعوة الحجز لصديقك داخل التطبيق! ✉️" : "Match invite sent!");
+  }
+
   async function handleAddFriendToMatch(friendUserId: string) {
     const sb = getSupabase();
     if (!sb) return;
@@ -652,18 +719,35 @@ export default function MatchDetailsScreen({
     loadAll(true);
   }
 
-  async function handleSaveRating(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleRatePeer(ratedUserId: string, score: number) {
+    const sb = getSupabase();
+    if (!sb || ratedUserId === currentUserId) return;
+    await sb.from("match_player_ratings").upsert(
+      {
+        match_id: matchId,
+        rater_id: currentUserId,
+        rated_id: ratedUserId,
+        rating: score,
+      },
+      { onConflict: "match_id,rater_id,rated_id" }
+    );
+    onNotify(isAr ? `تم تقييم اللاعب بـ ${score}/10 ⭐` : `Rated ${score}/10`);
+    loadAll(true);
+  }
+
+  async function handleCrownOwnerMotm(winnerUserId: string) {
     const sb = getSupabase();
     if (!sb) return;
-    await sb.from("match_ratings").upsert({
-      match_id: matchId,
-      user_id: currentUserId,
-      rating: myRating,
-      note: myRatingNote.trim() || null,
+    const { data, error } = await sb.rpc("set_owner_motm", {
+      p_match_id: matchId,
+      p_winner_user_id: winnerUserId,
+      p_custom_title: ownerMotmTitle.trim() || "رجل المباراة 👑",
     });
-    setRatingModalOpen(false);
-    onNotify(isAr ? "شكرًا لتقييمك لأجواء الماتش ⭐" : "Rating saved!");
+    if (error || !data?.ok) {
+      onNotify(data?.error || "تعذر التتويج", "error");
+      return;
+    }
+    onNotify(isAr ? "تم تتويج رجل المباراة رسميًا 👑🏆" : "Crowned Man of the Match!");
     loadAll(true);
   }
 
@@ -710,7 +794,6 @@ export default function MatchDetailsScreen({
     onRefresh();
   }
 
-  // خوارزمية التشكيلة: تثبيت المالك في ريال مدريد وخط الوسط (MID) + مراعاة التفضيلات المتبادلة + الوضع الخارجي
   async function splitTeams(mode: "smart" | "random", isAuto = false) {
     const sb = getSupabase();
     if (!sb || starters.length < 1) {
@@ -746,7 +829,6 @@ export default function MatchDetailsScreen({
       return;
     }
 
-    // بناء أزواج التفضيل المتبادل (A اختار B و B اختار A)
     const mutualPairs: [string, string][] = [];
     const pairedIds = new Set<string>();
     allPrefs.forEach((p1) => {
@@ -767,14 +849,12 @@ export default function MatchDetailsScreen({
     const teamB: any[] = [];
     const assigned = new Set<string>();
 
-    // 1. تثبيت المالك دائمًا في ريال مدريد (A) وفي خط الوسط (MID)
     const ownerPart = starters.find((p) => p.user_id === ownerUserId && !p.is_guest);
     if (ownerPart) {
       teamA.push({ ...ownerPart, forcedSlot: "MID" });
       assigned.add(ownerPart.id);
     }
 
-    // 2. وضع الأزواج المتبادلة في نفس الفريق
     mutualPairs.forEach(([u1, u2]) => {
       const p1 = starters.find((p) => p.user_id === u1 && !assigned.has(p.id));
       const p2 = starters.find((p) => p.user_id === u2 && !assigned.has(p.id));
@@ -786,7 +866,6 @@ export default function MatchDetailsScreen({
       }
     });
 
-    // 3. توزيع باقي اللاعبين
     const remaining = starters.filter((p) => !assigned.has(p.id));
     if (mode === "random") {
       for (let i = remaining.length - 1; i > 0; i--) {
@@ -838,7 +917,6 @@ export default function MatchDetailsScreen({
     loadAll(true);
   }
 
-  // استدعاء تشكيلة الحجز السابق وترك أماكن الغائبين فارغة
   async function handleRecallPreviousLineup() {
     const sb = getSupabase();
     if (!sb) return;
@@ -860,7 +938,6 @@ export default function MatchDetailsScreen({
     const nextB: (string | null)[] = [];
     const updates: any[] = [];
 
-    //重置 أولاً
     await sb.from("participants").update({ team_side: null }).eq("match_id", matchId);
 
     prevA.forEach((slotItem) => {
@@ -877,7 +954,7 @@ export default function MatchDetailsScreen({
             .eq("id", found.id)
         );
       } else {
-        nextA.push(null); // خانة شاغرة
+        nextA.push(null);
       }
     });
 
@@ -892,7 +969,7 @@ export default function MatchDetailsScreen({
             .eq("id", found.id)
         );
       } else {
-        nextB.push(null); // خانة شاغرة
+        nextB.push(null);
       }
     });
 
@@ -906,7 +983,6 @@ export default function MatchDetailsScreen({
     );
   }
 
-  // فرز عشوائي للأماكن الشاغرة فقط مع إمكانية إعادة الفرز
   async function handleFillVacantRandomly() {
     const sb = getSupabase();
     if (!sb) return;
@@ -916,8 +992,7 @@ export default function MatchDetailsScreen({
     const unassigned = starters.filter((p) => !p.team_side);
 
     if (unassigned.length === 0) {
-      // إذا لم يكن هناك غير موزعين، نُعيد فرز اللاعبين الجدد الذين لم يكونوا في الاستدعاء الأصلي
-      onNotify(isAr ? "جميع اللاعبين موزعين حاليًا، يمكنك الضغط على تقسيم عشوائي لإعادة التوزيع بالكامل" : "All assigned");
+      onNotify(isAr ? "جميع اللاعبين موزعين حاليًا، اضغط تقسيم عشوائي لإعادة التوزيع" : "All assigned");
       return;
     }
 
@@ -1159,7 +1234,7 @@ export default function MatchDetailsScreen({
     onRefresh();
   }
 
-  // ==================== شاشة الشات ====================
+  // ==================== شاشة الشات بملء الشاشة ====================
   if (chatOpen) {
     let lastDateStr = "";
     const msgMap: Record<string, any> = {};
@@ -1178,7 +1253,63 @@ export default function MatchDetailsScreen({
 
     return (
       <div className="jk-fullscreen-chat" dir={isAr ? "rtl" : "ltr"}>
-        {/* قائمة الثلاث نقاط للرسالة: تعديل + حذف لديّ فقط + حذف لدى الجميع */}
+        {/* نافذة المتواجدين الآن القابلة للضغط */}
+        {onlineDrawerOpen && (
+          <div className="jk-msg-menu-sheet" style={{ alignItems: "center" }} onClick={() => setOnlineDrawerOpen(false)}>
+            <div className="jk-msg-menu-card" onClick={(e) => e.stopPropagation()}>
+              <div className="jk-match-top" style={{ marginBottom: "10px" }}>
+                <h4 style={{ margin: 0 }}>
+                  🟢 {isAr ? `المتواجدون في الحجز الآن (${onlineUsers.length})` : `Online Now (${onlineUsers.length})`}
+                </h4>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-sm"
+                  onClick={() => setOnlineDrawerOpen(false)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              {onlineUsers.map((ou) => {
+                const av = profilesMap[ou.userId]?.avatar_url || ou.avatar;
+                const nm = profilesMap[ou.userId]?.display_name || ou.name;
+                return (
+                  <div
+                    key={ou.userId}
+                    className="jk-list-row"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => {
+                      setOnlineDrawerOpen(false);
+                      closeChatSafely();
+                      onOpenPlayer(ou.userId);
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      {av ? (
+                        <img
+                          src={av}
+                          alt={nm}
+                          className="jk-initials-avatar"
+                          style={{ width: "32px", height: "32px", minWidth: "32px" }}
+                        />
+                      ) : (
+                        <span
+                          className="jk-initials-avatar"
+                          style={{ width: "32px", height: "32px", minWidth: "32px", fontSize: "12px" }}
+                        >
+                          {nm.charAt(0).toUpperCase()}
+                        </span>
+                      )}
+                      <b>{nm}</b>
+                    </div>
+                    <span className="jk-badge">🟢 {isAr ? "متصل" : "Online"}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* قائمة خيارات الرسالة */}
         {activeMsgMenu && (
           <div className="jk-msg-menu-sheet" onClick={() => setActiveMsgMenu(null)}>
             <div className="jk-msg-menu-card" onClick={(e) => e.stopPropagation()}>
@@ -1323,18 +1454,12 @@ export default function MatchDetailsScreen({
         {/* رأس الشات */}
         <div className="jk-chat-header">
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setChatOpen(false)}>
+            <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={closeChatSafely}>
               {isAr ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
             </button>
             <div>
               <div style={{ fontWeight: 900, fontSize: "15px" }}>{match.title}</div>
-              <div style={{ fontSize: "11px", color: "var(--accent-bright)", display: "flex", alignItems: "center", gap: "6px" }}>
-                <span>{match.venue_name}</span>
-                <span>·</span>
-                <span>
-                  🟢 {onlineCount} {isAr ? "متواجد الآن" : "online"}
-                </span>
-              </div>
+              <div style={{ fontSize: "11px", color: "var(--accent-bright)" }}>{match.venue_name}</div>
             </div>
           </div>
 
@@ -1367,7 +1492,42 @@ export default function MatchDetailsScreen({
           </div>
         </div>
 
-        {/* إعدادات الشات للمنشئ والمنظمين (تشمل مسح الشات بالكامل) */}
+        {/* شريط المتواجدين الآن القابل للضغط بالصور والعدد */}
+        <div className="jk-online-bar" onClick={() => setOnlineDrawerOpen(true)}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <div className="jk-avatar-stack">
+              {onlineUsers.slice(0, 5).map((ou) => {
+                const av = profilesMap[ou.userId]?.avatar_url || ou.avatar;
+                const nm = profilesMap[ou.userId]?.display_name || ou.name;
+                return av ? (
+                  <img
+                    key={ou.userId}
+                    src={av}
+                    alt={nm}
+                    className="jk-initials-avatar"
+                    style={{ width: "24px", height: "24px", minWidth: "24px" }}
+                  />
+                ) : (
+                  <span
+                    key={ou.userId}
+                    className="jk-initials-avatar"
+                    style={{ width: "24px", height: "24px", minWidth: "24px", fontSize: "10px" }}
+                  >
+                    {nm.charAt(0).toUpperCase()}
+                  </span>
+                );
+              })}
+            </div>
+            <span style={{ fontSize: "11.5px", fontWeight: 800, color: "var(--accent-bright)" }}>
+              🟢 {onlineUsers.length} {isAr ? "متواجد الآن" : "online"}
+            </span>
+          </div>
+          <span style={{ fontSize: "10.5px", color: "var(--text-secondary)" }}>
+            {isAr ? "اضغط للعرض" : "Tap to view"}
+          </span>
+        </div>
+
+        {/* إعدادات الشات للمنشئ والمنظمين */}
         {chatAdminOpen && canModChat && (
           <div style={{ padding: "12px 16px", background: "var(--bg-secondary)", borderBottom: "1px solid var(--border-color)" }}>
             <div className="jk-match-top" style={{ marginBottom: "8px" }}>
@@ -1428,7 +1588,7 @@ export default function MatchDetailsScreen({
         {match.pinned_message && (
           <div
             style={{
-              padding: "8px 14px",
+              padding: "7px 14px",
               background: "rgba(16, 185, 129, 0.16)",
               borderBottom: "1px solid rgba(16, 185, 129, 0.35)",
               fontSize: "12px",
@@ -1465,7 +1625,7 @@ export default function MatchDetailsScreen({
               style={{
                 margin: "auto",
                 textAlign: "center",
-                padding: "18px 22px",
+                padding: "16px 20px",
                 borderRadius: "16px",
                 background: "rgba(0,0,0,0.34)",
                 border: "1px solid var(--border-color)",
@@ -1500,18 +1660,24 @@ export default function MatchDetailsScreen({
             const isBeingSwiped = swipingMsgId === m.id;
 
             const AvatarBadge = (
-              <div style={{ cursor: "pointer", flexShrink: 0 }} onClick={() => onOpenPlayer(m.sender_id)}>
+              <div
+                style={{ cursor: "pointer", flexShrink: 0 }}
+                onClick={() => {
+                  closeChatSafely();
+                  onOpenPlayer(m.sender_id);
+                }}
+              >
                 {senderAvatar ? (
                   <img
                     src={senderAvatar}
                     alt={senderName}
                     className="jk-initials-avatar"
-                    style={{ width: "32px", height: "32px", minWidth: "32px", border: "1.5px solid var(--accent)" }}
+                    style={{ width: "28px", height: "28px", minWidth: "28px", border: "1.5px solid var(--accent)" }}
                   />
                 ) : (
                   <span
                     className="jk-initials-avatar"
-                    style={{ width: "32px", height: "32px", minWidth: "32px", fontSize: "12px" }}
+                    style={{ width: "28px", height: "28px", minWidth: "28px", fontSize: "11px" }}
                   >
                     {senderName.charAt(0).toUpperCase()}
                   </span>
@@ -1527,9 +1693,9 @@ export default function MatchDetailsScreen({
                     position: "relative",
                     display: "flex",
                     alignItems: "flex-end",
-                    gap: "8px",
+                    gap: "7px",
                     alignSelf: mine ? "flex-end" : "flex-start",
-                    maxWidth: "85%",
+                    maxWidth: "90%",
                     transform: isBeingSwiped ? `translateX(${swipeDeltaX}px)` : "translateX(0px)",
                     transition: isBeingSwiped ? "none" : "transform 0.18s ease",
                   }}
@@ -1564,15 +1730,7 @@ export default function MatchDetailsScreen({
                   {!mine && AvatarBadge}
 
                   <div className={`jk-bubble ${mine ? "mine" : ""}`}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "12px",
-                        marginBottom: "3px",
-                      }}
-                    >
+                    <div className="jk-bubble-header">
                       <span
                         style={{
                           fontSize: "11px",
@@ -1580,7 +1738,10 @@ export default function MatchDetailsScreen({
                           color: mine ? "#6ee7b7" : "var(--accent-bright)",
                           cursor: "pointer",
                         }}
-                        onClick={() => onOpenPlayer(m.sender_id)}
+                        onClick={() => {
+                          closeChatSafely();
+                          onOpenPlayer(m.sender_id);
+                        }}
                       >
                         {mine ? (isAr ? "أنت" : "You") : senderName}
                       </span>
@@ -1593,30 +1754,30 @@ export default function MatchDetailsScreen({
                           border: "none",
                           color: "var(--text-secondary)",
                           cursor: "pointer",
-                          padding: "0 2px",
+                          padding: "0",
                           display: "flex",
                           alignItems: "center",
                         }}
                         aria-label="خيارات الرسالة"
                       >
-                        <MoreVertical size={15} />
+                        <MoreVertical size={14} />
                       </button>
                     </div>
 
                     {repliedMsg && (
-                      <div className="jk-reply-quote">
-                        <div style={{ fontWeight: 800, color: "var(--accent-bright)", fontSize: "10.5px" }}>
+                      <div className="jk-reply-quote" style={{ padding: "3px 7px", marginBottom: "3px" }}>
+                        <div style={{ fontWeight: 800, color: "var(--accent-bright)", fontSize: "10px" }}>
                           ↩️ {repliedMsg.profiles?.display_name || (isAr ? "رسالة" : "Message")}
                         </div>
-                        <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "220px" }}>
+                        <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "240px", fontSize: "11px" }}>
                           {repliedMsg.content}
                         </div>
                       </div>
                     )}
 
                     {m.message_type === "poll" && m.poll_data ? (
-                      <div style={{ minWidth: "210px" }}>
-                        <div style={{ fontWeight: 900, fontSize: "13.5px", marginBottom: "8px" }}>
+                      <div style={{ minWidth: "230px" }}>
+                        <div style={{ fontWeight: 900, fontSize: "13px", marginBottom: "6px" }}>
                           📊 {m.poll_data.question}
                         </div>
                         {(m.poll_data.options || []).map((opt: string, idx: number) => {
@@ -1638,16 +1799,16 @@ export default function MatchDetailsScreen({
                               style={{
                                 width: "100%",
                                 textAlign: isAr ? "right" : "left",
-                                padding: "7px 10px",
-                                marginBottom: "6px",
-                                borderRadius: "10px",
+                                padding: "5px 9px",
+                                marginBottom: "4px",
+                                borderRadius: "9px",
                                 border: isMyChoice ? "1px solid var(--accent-bright)" : "1px solid var(--border-color)",
                                 background: isMyChoice ? "rgba(16, 185, 129, 0.22)" : "rgba(0,0,0,0.22)",
                                 color: "var(--text-primary)",
                                 cursor: "pointer",
                                 display: "flex",
                                 justifyContent: "space-between",
-                                fontSize: "12.5px",
+                                fontSize: "12px",
                                 fontWeight: 700,
                               }}
                             >
@@ -1664,37 +1825,26 @@ export default function MatchDetailsScreen({
                       </div>
                     ) : st ? (
                       <div className="jk-sticker-card">
-                        <div>{st.emoji}</div>
+                        <div style={{ fontSize: "26px" }}>{st.emoji}</div>
                         <span className="jk-sticker-label">{isAr ? st.ar : st.en}</span>
                       </div>
                     ) : (
-                      <div style={{ fontSize: "14px", lineHeight: 1.5, wordBreak: "break-word" }}>{m.content}</div>
+                      <div className="jk-bubble-body">{m.content}</div>
                     )}
 
-                    {/* التوقيت أسفل الرسالة بنظام 12 ساعة ص / م */}
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "flex-end",
-                        gap: "6px",
-                        marginTop: "5px",
-                        paddingTop: "3px",
-                        borderTop: "1px solid rgba(255,255,255,0.06)",
-                      }}
-                    >
+                    <div className="jk-bubble-footer">
                       {m.is_edited && (
-                        <span style={{ fontSize: "10px", color: "var(--text-secondary)" }}>
-                          {isAr ? "تم التعديل" : "edited"}
+                        <span style={{ fontSize: "9.5px", color: "var(--text-secondary)" }}>
+                          {isAr ? "معدّلة" : "edited"}
                         </span>
                       )}
-                      <span style={{ fontSize: "10.5px", fontWeight: 700, color: "var(--text-secondary)" }}>
+                      <span style={{ fontSize: "10px", fontWeight: 700, color: "var(--text-secondary)" }}>
                         {timeStr12h}
                       </span>
                     </div>
 
                     {activeReactions.length > 0 && (
-                      <div className="jk-reaction-bar" style={{ marginTop: "5px" }}>
+                      <div className="jk-reaction-bar" style={{ marginTop: "3px" }}>
                         {activeReactions.map((em) => (
                           <button
                             key={em}
@@ -1763,7 +1913,7 @@ export default function MatchDetailsScreen({
         {(replyingTo || editingMsg) && (
           <div
             style={{
-              padding: "8px 14px",
+              padding: "7px 14px",
               background: "var(--bg-secondary)",
               borderTop: "1px solid var(--accent)",
               display: "flex",
@@ -1836,7 +1986,7 @@ export default function MatchDetailsScreen({
             style={{
               display: "flex",
               gap: "6px",
-              padding: "10px 12px",
+              padding: "9px 12px",
               background: "var(--bg-secondary)",
               borderTop: "1px solid var(--border-color)",
             }}
@@ -1880,13 +2030,11 @@ export default function MatchDetailsScreen({
   const barcelonaTeam = starters.filter((p) => p.team_side === "B");
   const myVote = votes.find((v) => v.voter_id === currentUserId);
   const enrolledIds = new Set(participants.filter((p) => !p.is_guest).map((p) => p.user_id));
-  const availableFriends = myFriends.filter((f) => f.friend && !enrolledIds.has(f.friend_id));
+  const availableFriends = mutualFriends.filter((f) => f.friend && !enrolledIds.has(f.following_id));
   const maxSelectablePrefs = Math.max(1, Number(match.home_team_size || 6) - 1);
 
-  // إحصائيات المواجهات المباشرة
   let rmWins = 0;
   let barcaWins = 0;
-  let drawsCount = 0;
   let totalGoalDiff = 0;
   pastMatches.forEach((pm) => {
     const hs = Number(pm.home_score ?? 0);
@@ -1894,16 +2042,24 @@ export default function MatchDetailsScreen({
     totalGoalDiff += Math.abs(hs - as);
     if (hs > as) rmWins++;
     else if (as > hs) barcaWins++;
-    else drawsCount++;
   });
-
-  const avgMatchRating =
-    ratingsList.length > 0
-      ? (ratingsList.reduce((acc, r) => acc + Number(r.rating || 5), 0) / ratingsList.length).toFixed(1)
-      : null;
 
   return (
     <div className="jk-screen">
+      {/* بوستر المباراة والتشكيلة */}
+      <MatchPosterModal
+        open={posterOpen}
+        onClose={() => setPosterOpen(false)}
+        match={match}
+        starters={starters}
+        perPlayer={perPlayer}
+        dayLabel={dayLabel}
+        timeLabel={format12hArabic(match.starts_at, isAr)}
+        inviteUrl={inviteUrl}
+        isAr={isAr}
+        onNotify={onNotify}
+      />
+
       {/* نافذة إضافة ضيف (+1) */}
       {guestModalOpen && (
         <div className="jk-msg-menu-sheet" style={{ alignItems: "center" }} onClick={() => setGuestModalOpen(false)}>
@@ -1981,7 +2137,7 @@ export default function MatchDetailsScreen({
         </div>
       )}
 
-      {/* نافذة إلغاء اللعب بسبب الجو أو اعتذار الملعب */}
+      {/* نافذة إلغاء اللعب بسبب الجو */}
       {weatherCancelOpen && (
         <div className="jk-msg-menu-sheet" style={{ alignItems: "center" }} onClick={() => setWeatherCancelOpen(false)}>
           <form className="jk-msg-menu-card" onSubmit={handleWeatherCancel} onClick={(e) => e.stopPropagation()}>
@@ -2005,48 +2161,6 @@ export default function MatchDetailsScreen({
             </div>
             <button type="submit" className="jk-btn jk-btn-danger jk-btn-full">
               {isAr ? "تأكيد الإلغاء وإرسال إشعار للجميع" : "Confirm & Notify All"}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* نافذة تقييم أجواء الحجز واللعب بعد الصفارة */}
-      {ratingModalOpen && (
-        <div className="jk-msg-menu-sheet" style={{ alignItems: "center" }} onClick={() => setRatingModalOpen(false)}>
-          <form className="jk-msg-menu-card" onSubmit={handleSaveRating} onClick={(e) => e.stopPropagation()}>
-            <div className="jk-match-top">
-              <h4 style={{ margin: 0 }}>{isAr ? "تقييم أجواء الحجز ومستوى اللعب ⭐" : "Rate Match Vibe"}</h4>
-              <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setRatingModalOpen(false)}>
-                <X size={14} />
-              </button>
-            </div>
-            <div style={{ display: "flex", justifyContent: "center", gap: "10px", margin: "14px 0" }}>
-              {[1, 2, 3, 4, 5].map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  onClick={() => setMyRating(num)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    color: num <= myRating ? "#fbbf24" : "#475569",
-                  }}
-                >
-                  <Star size={30} fill={num <= myRating ? "#fbbf24" : "none"} />
-                </button>
-              ))}
-            </div>
-            <div className="jk-field">
-              <input
-                className="jk-input"
-                value={myRatingNote}
-                onChange={(e) => setMyRatingNote(e.target.value)}
-                placeholder={isAr ? "ملاحظة سريعة على اللعب والحماس (اختياري)..." : "Optional note..."}
-              />
-            </div>
-            <button type="submit" className="jk-btn jk-btn-primary jk-btn-full">
-              {isAr ? "إرسال التقييم" : "Submit Rating"}
             </button>
           </form>
         </div>
@@ -2093,7 +2207,7 @@ export default function MatchDetailsScreen({
         </div>
       )}
 
-      {/* نافذة سجل المواجهات المباشرة بالتشكيلات وفارق الأهداف */}
+      {/* نافذة سجل المواجهات المباشرة */}
       {h2hOpen && (
         <div className="jk-msg-menu-sheet" style={{ alignItems: "center" }} onClick={() => setH2hOpen(false)}>
           <div className="jk-msg-menu-card" style={{ maxHeight: "82vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
@@ -2134,8 +2248,6 @@ export default function MatchDetailsScreen({
             ) : (
               pastMatches.map((pm) => {
                 const diff = Math.abs(Number(pm.home_score) - Number(pm.away_score));
-                const snapA: any[] = pm.lineup_snapshot?.teamA || [];
-                const snapB: any[] = pm.lineup_snapshot?.teamB || [];
                 return (
                   <div
                     key={pm.id}
@@ -2154,18 +2266,6 @@ export default function MatchDetailsScreen({
                     <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
                       {pm.title} · {new Date(pm.starts_at).toLocaleDateString("en-CA")}
                     </div>
-                    {(snapA.length > 0 || snapB.length > 0) && (
-                      <div style={{ fontSize: "11px", marginTop: "6px", color: "var(--text-secondary)" }}>
-                        <div>
-                          <b>👑:</b> {snapA.map((x) => x.name).join("، ")}
-                        </div>
-                        {snapB.length > 0 && (
-                          <div>
-                            <b>🔵🔴:</b> {snapB.map((x) => x.name).join("، ")}
-                          </div>
-                        )}
-                      </div>
-                    )}
                   </div>
                 );
               })
@@ -2247,7 +2347,6 @@ export default function MatchDetailsScreen({
           </span>
         </div>
 
-        {/* حالة الطقس الدقيقة وقت الماتش */}
         {weatherInfo && (
           <div
             style={{
@@ -2391,8 +2490,12 @@ export default function MatchDetailsScreen({
             </>
           )}
 
-          <button type="button" className="jk-btn jk-btn-secondary" onClick={() => setChatOpen(true)}>
+          <button type="button" className="jk-btn jk-btn-secondary" onClick={openChatSafely}>
             <Send size={15} /> {isAr ? `الشات (${messages.length})` : `Chat (${messages.length})`}
+          </button>
+
+          <button type="button" className="jk-btn jk-btn-secondary" onClick={() => setPosterOpen(true)}>
+            <ImageIcon size={15} color="#fbbf24" /> {isAr ? "بوستر المباراة" : "Poster"}
           </button>
 
           {isOrganizer && (
@@ -2401,35 +2504,32 @@ export default function MatchDetailsScreen({
             </button>
           )}
 
-          {nowMs >= kickoffDate.getTime() && (
-            <button type="button" className="jk-btn jk-btn-secondary" onClick={() => setRatingModalOpen(true)}>
-              <Star size={15} color="#fbbf24" />{" "}
-              {avgMatchRating ? `${avgMatchRating} ★` : isAr ? "تقييم الماتش" : "Rate"}
-            </button>
+          {canShareMatch && (
+            <>
+              <button
+                type="button"
+                className="jk-btn jk-btn-secondary"
+                onClick={() => {
+                  navigator.clipboard?.writeText(inviteUrl);
+                  onNotify(isAr ? "تم نسخ رابط الدعوة المباشر للمشاركة" : "Invite link copied");
+                }}
+              >
+                <Link2 size={15} /> {isAr ? "نسخ الرابط" : "Copy Link"}
+              </button>
+
+              <button
+                type="button"
+                className="jk-btn jk-btn-secondary"
+                onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(inviteUrl)}`, "_system")}
+              >
+                <Share2 size={15} /> {isAr ? "واتساب" : "WhatsApp"}
+              </button>
+            </>
           )}
-
-          <button
-            type="button"
-            className="jk-btn jk-btn-secondary"
-            onClick={() => {
-              navigator.clipboard?.writeText(inviteUrl);
-              onNotify(isAr ? "تم نسخ رابط الدعوة المباشر للمشاركة" : "Invite link copied");
-            }}
-          >
-            <Link2 size={15} /> {isAr ? "نسخ الرابط" : "Copy Link"}
-          </button>
-
-          <button
-            type="button"
-            className="jk-btn jk-btn-secondary"
-            onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(inviteUrl)}`, "_system")}
-          >
-            <Share2 size={15} /> {isAr ? "إرسال الرابط" : "Share Link"}
-          </button>
         </div>
       </div>
 
-      {/* التشكيلة المنشورة في قلب الحجز مباشرة عند اكتمالها أو نشرها */}
+      {/* التشكيلة المنشورة في قلب الحجز */}
       {(match.lineup_published || realMadridTeam.length > 0 || barcelonaTeam.length > 0) && subTab !== "lineup" && (
         <div
           className="jk-card"
@@ -2482,7 +2582,7 @@ export default function MatchDetailsScreen({
           className={`jk-tab ${subTab === "motm" ? "active" : ""}`}
           onClick={() => setSubTab("motm")}
         >
-          <Trophy size={13} /> {isAr ? "رجل المباراة" : "MOTM"}
+          <Trophy size={13} /> {isAr ? "التقييم والنجم" : "MOTM & Rate"}
         </button>
         {(isOrganizer || canManageDetails) && (
           <button
@@ -2508,30 +2608,28 @@ export default function MatchDetailsScreen({
               </div>
               <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                 {isCreator && (
-                  <>
-                    <button
-                      type="button"
-                      className="jk-btn jk-btn-secondary jk-btn-sm"
-                      onClick={handleAddFavoriteSquad}
-                      title={isAr ? "إضافة الشلة الثابتة دفعة واحدة" : "Add Favorites"}
-                    >
-                      <Star size={13} color="#fbbf24" /> {isAr ? "الشلة الثابتة" : "Favorites"}
-                    </button>
-                    <button
-                      type="button"
-                      className="jk-btn jk-btn-primary jk-btn-sm"
-                      onClick={() => setFriendPickerOpen(!friendPickerOpen)}
-                    >
-                      <UserPlus size={13} /> {isAr ? "إضافة صديق" : "Add Friend"}
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-secondary jk-btn-sm"
+                    onClick={handleAddFavoriteSquad}
+                  >
+                    <Star size={13} color="#fbbf24" /> {isAr ? "الشلة الثابتة" : "Favorites"}
+                  </button>
+                )}
+                {(canManageSquad || canShareMatch) && (
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-primary jk-btn-sm"
+                    onClick={() => setFriendPickerOpen(!friendPickerOpen)}
+                  >
+                    <UserPlus size={13} /> {isAr ? "دعوة / إضافة صديق" : "Invite Friend"}
+                  </button>
                 )}
                 {isCreator && starters.length < capacity && match.status === "open" && (
                   <button
                     type="button"
                     className="jk-btn jk-btn-danger jk-btn-sm"
                     onClick={handleSendSos}
-                    title={isAr ? "نداء عاجل لإكمال العدد" : "SOS Sub"}
                   >
                     <Siren size={13} /> SOS
                   </button>
@@ -2539,7 +2637,7 @@ export default function MatchDetailsScreen({
               </div>
             </div>
 
-            {isCreator && friendPickerOpen && (
+            {(canManageSquad || canShareMatch) && friendPickerOpen && (
               <div
                 style={{
                   padding: "10px",
@@ -2551,7 +2649,7 @@ export default function MatchDetailsScreen({
               >
                 <div className="jk-match-top" style={{ marginBottom: "6px" }}>
                   <b style={{ fontSize: "12.5px", color: "var(--accent-bright)" }}>
-                    {isAr ? "اختر صديقًا لإضافته مباشرة:" : "Select friend to add:"}
+                    {isAr ? "أصدقاؤك المتبادلون (دعوة أو إضافة مباشرة):" : "Mutual Friends:"}
                   </b>
                   <button
                     type="button"
@@ -2564,21 +2662,33 @@ export default function MatchDetailsScreen({
                 {availableFriends.length === 0 ? (
                   <p className="jk-screen-subtitle" style={{ margin: 0, fontSize: "12px" }}>
                     {isAr
-                      ? "جميع أصدقائك مسجلون بالفعل أو قائمة أصدقائك فارغة."
-                      : "All friends already joined or list empty."}
+                      ? "جميع أصدقائك مسجلون بالفعل أو أضف أصدقاء جدد بكود اللاعب من صفحتك."
+                      : "All mutual friends already joined."}
                   </p>
                 ) : (
                   availableFriends.map((row) => (
-                    <div key={row.friend_id} className="jk-list-row" style={{ padding: "6px 0" }}>
+                    <div key={row.following_id} className="jk-list-row" style={{ padding: "6px 0" }}>
                       <span style={{ fontSize: "13px", fontWeight: 700 }}>{row.friend.display_name}</span>
-                      <button
-                        type="button"
-                        className="jk-btn jk-btn-primary jk-btn-sm"
-                        style={{ flexShrink: 0 }}
-                        onClick={() => handleAddFriendToMatch(row.friend_id)}
-                      >
-                        {isAr ? "+ إضافة" : "+ Add"}
-                      </button>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        {canShareMatch && (
+                          <button
+                            type="button"
+                            className="jk-btn jk-btn-secondary jk-btn-sm"
+                            onClick={() => handleInviteFriend(row.following_id)}
+                          >
+                            {isAr ? "دعوة ✉️" : "Invite"}
+                          </button>
+                        )}
+                        {canManageSquad && (
+                          <button
+                            type="button"
+                            className="jk-btn jk-btn-primary jk-btn-sm"
+                            onClick={() => handleAddFriendToMatch(row.following_id)}
+                          >
+                            {isAr ? "+ إضافة" : "+ Add"}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
                 )}
@@ -2638,7 +2748,6 @@ export default function MatchDetailsScreen({
                           await sb?.from("participants").update({ is_paid: !p.is_paid }).eq("id", p.id);
                           loadAll(true);
                         }}
-                        title={isAr ? "تأكيد الدفع" : "Toggle Paid"}
                       >
                         <Coins size={13} />
                       </button>
@@ -2648,7 +2757,6 @@ export default function MatchDetailsScreen({
                         type="button"
                         className={`jk-btn ${isAst ? "jk-btn-warn" : "jk-btn-secondary"} jk-btn-sm`}
                         onClick={() => toggleAssistant(p.user_id)}
-                        title={isAr ? "تعيين مساعد" : "Toggle Admin"}
                       >
                         <Shield size={13} />
                       </button>
@@ -2662,12 +2770,11 @@ export default function MatchDetailsScreen({
                           if (!sb) return;
                           const { data } = await sb.rpc("mark_player_no_show", { p_participant_id: p.id });
                           if (data?.ok) {
-                            onNotify(isAr ? "تم تسجيل غياب بدون اعتذار وخصم الالتزام" : "No-show recorded");
+                            onNotify(isAr ? "تم تسجيل غياب بدون اعتذار" : "No-show recorded");
                             loadAll(true);
                             onRefresh();
                           }
                         }}
-                        title={isAr ? "تسجيل غياب بدون اعتذار" : "Mark No-Show"}
                       >
                         <UserX size={13} />
                       </button>
@@ -2751,7 +2858,7 @@ export default function MatchDetailsScreen({
         </div>
       )}
 
-      {/* تبويب التشكيلة التكتيكية الفخمة بأطقم ريال مدريد الافتراضية */}
+      {/* تبويب التشكيلة */}
       {subTab === "lineup" && (
         <div className="jk-card">
           <div style={{ marginBottom: "12px" }}>
@@ -2761,11 +2868,16 @@ export default function MatchDetailsScreen({
                   ? isAr ? "التشكيلة التكتيكية لفريقنا 👑⚪" : "Our Tactical Pitch Lineup"
                   : isAr ? "ملعب التشكيلة: ريال مدريد vs برشلونة" : "Tactical Pitch: Real Madrid vs Barcelona"}
               </h4>
-              {(realMadridTeam.length > 0 || barcelonaTeam.length > 0) && (
-                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={copyLineupToWhatsApp}>
-                  <Copy size={13} /> {isAr ? "نسخ للواتساب" : "WhatsApp"}
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setPosterOpen(true)}>
+                  <ImageIcon size={13} /> {isAr ? "بوستر" : "Poster"}
                 </button>
-              )}
+                {(realMadridTeam.length > 0 || barcelonaTeam.length > 0) && (
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={copyLineupToWhatsApp}>
+                    <Copy size={13} /> {isAr ? "واتساب" : "WhatsApp"}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
@@ -2798,7 +2910,6 @@ export default function MatchDetailsScreen({
             </div>
           </div>
 
-          {/* الملعب التكتيكي الفخم بأطقم ريال مدريد الافتراضية داخل التطبيق فقط */}
           <div className="jk-tactical-pitch">
             <div style={{ textAlign: "center", marginBottom: "8px" }}>
               <span
@@ -2861,7 +2972,6 @@ export default function MatchDetailsScreen({
                 </div>
               ))}
 
-              {/* خانات شاغرة إن تم استدعاء تشكيلة سابقة وبها غائبون */}
               {recalledSlots?.teamA
                 .filter((id) => id === null)
                 .map((_, idx) => (
@@ -2955,75 +3065,156 @@ export default function MatchDetailsScreen({
               </>
             )}
           </div>
-
-          {canManageSquad && !isExternal && (
-            <p className="jk-screen-subtitle" style={{ fontSize: "11.5px", marginTop: "8px", textAlign: "center" }}>
-              {isAr
-                ? "اضغط على أي لاعب داخل الملعب لنقله يدويًا بين الفرقتين (أنت مثبت دائمًا في ريال مدريد - خط الوسط)."
-                : "Tap any player on pitch to swap teams."}
-            </p>
-          )}
         </div>
       )}
 
-      {/* تبويب رجل المباراة */}
+      {/* تبويب رجل المباراة وتقييم اللاعبين لبعضهم (1-10) */}
       {subTab === "motm" && (
-        <div className="jk-card">
-          <div className="jk-match-top">
-            <h4 style={{ margin: 0 }}>
-              <Trophy size={16} style={{ verticalAlign: "middle", color: "#fbbf24" }} />{" "}
-              {isAr ? "تصويت رجل المباراة" : "Man of the Match"}
-            </h4>
-            {isOrganizer && !canVoteMotm && (
-              <button
-                type="button"
-                className="jk-btn jk-btn-secondary jk-btn-sm"
-                onClick={async () => {
-                  const sb = getSupabase();
-                  await sb?.from("matches").update({ motm_open: true }).eq("id", matchId);
-                  onNotify(isAr ? "تم فتح التصويت على رجل المباراة" : "Voting opened");
-                  loadAll(true);
+        <div className="jk-details-grid">
+          <div className="jk-card">
+            <div className="jk-match-top">
+              <h4 style={{ margin: 0 }}>
+                <Trophy size={16} style={{ verticalAlign: "middle", color: "#fbbf24" }} />{" "}
+                {isAr ? "رجل المباراة والتتويج الملكي" : "Man of the Match"}
+              </h4>
+              {isOrganizer && !canVoteMotm && (
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-secondary jk-btn-sm"
+                  onClick={async () => {
+                    const sb = getSupabase();
+                    await sb?.from("matches").update({ motm_open: true }).eq("id", matchId);
+                    onNotify(isAr ? "تم فتح التصويت على رجل المباراة" : "Voting opened");
+                    loadAll(true);
+                  }}
+                >
+                  {isAr ? "فتح التصويت الآن" : "Open Voting"}
+                </button>
+              )}
+            </div>
+
+            {match.motm_user_id && (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "12px",
+                  background: "linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(16, 185, 129, 0.14))",
+                  border: "1px solid #fbbf24",
+                  marginBottom: "12px",
+                  fontSize: "13px",
+                  fontWeight: 900,
+                  color: "#fde68a",
                 }}
               >
-                {isAr ? "فتح التصويت الآن" : "Open Voting"}
-              </button>
+                👑 {match.motm_custom_title || "رجل المباراة"}:{" "}
+                {profilesMap[match.motm_user_id]?.display_name ||
+                  starters.find((s) => s.user_id === match.motm_user_id)?.display_name ||
+                  "نجم المباراة"}
+              </div>
+            )}
+
+            {isOrganizer && (
+              <div style={{ marginBottom: "12px" }}>
+                <label className="jk-label">{isAr ? "لقب التتويج من المالك (يظهر بجانب اسم الفائز):" : "Owner Crown Title:"}</label>
+                <input
+                  className="jk-input"
+                  value={ownerMotmTitle}
+                  onChange={(e) => setOwnerMotmTitle(e.target.value)}
+                  placeholder="رجل المباراة 👑 / هداف الليلة ⚽"
+                />
+              </div>
+            )}
+
+            {canVoteMotm ? (
+              starters
+                .filter((p) => !p.is_guest && p.user_id)
+                .map((p) => {
+                  const cnt = votes.filter((v) => v.candidate_user_id === p.user_id).length;
+                  const votedMe = myVote?.candidate_user_id === p.user_id;
+                  const isLeader = motmWinnerId && p.user_id === motmWinnerId;
+                  return (
+                    <div key={p.id} className="jk-list-row">
+                      <div>
+                        <b>
+                          {p.display_name} {isLeader ? "👑" : ""}
+                        </b>
+                        <span style={{ display: "block", fontSize: "11px", color: "#fbbf24" }}>
+                          {isAr ? `الأصوات: ${cnt}` : `Votes: ${cnt}`}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        {isOrganizer && (
+                          <button
+                            type="button"
+                            className="jk-btn jk-btn-warn jk-btn-sm"
+                            onClick={() => handleCrownOwnerMotm(p.user_id)}
+                            title={isAr ? "تتويج رسمي من المالك" : "Crown MOTM"}
+                          >
+                            <Crown size={14} /> {isAr ? "تتويج" : "Crown"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`jk-btn ${votedMe ? "jk-btn-primary" : "jk-btn-secondary"} jk-btn-sm`}
+                          onClick={() => voteMotm(p.user_id)}
+                        >
+                          {votedMe ? (isAr ? "صوّتّ له ⭐" : "Voted ⭐") : isAr ? "تصويت" : "Vote"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+            ) : (
+              <p className="jk-screen-subtitle" style={{ textAlign: "center", padding: "16px 0" }}>
+                {isAr
+                  ? "يُفتح التصويت وتقييم اللاعبين تلقائيًا عند بداية موعد المباراة."
+                  : "Voting & peer ratings open once the match starts."}
+              </p>
             )}
           </div>
 
-          {canVoteMotm ? (
-            starters
-              .filter((p) => !p.is_guest && p.user_id)
-              .map((p) => {
-                const cnt = votes.filter((v) => v.candidate_user_id === p.user_id).length;
-                const votedMe = myVote?.candidate_user_id === p.user_id;
-                const isLeader = motmWinnerId && p.user_id === motmWinnerId;
-                return (
-                  <div key={p.id} className="jk-list-row">
-                    <div>
-                      <b>
-                        {p.display_name} {isLeader ? "👑" : ""}
-                      </b>
-                      <span style={{ display: "block", fontSize: "11px", color: "#fbbf24" }}>
-                        {isAr ? `الأصوات: ${cnt}` : `Votes: ${cnt}`}
-                      </span>
+          {/* تقييم اللاعبين لبعضهم بعد الماتش (من 6 إلى 10) */}
+          {canVoteMotm && (
+            <div className="jk-card">
+              <h4 style={{ margin: "0 0 8px" }}>
+                <Star size={16} style={{ verticalAlign: "middle", color: "#fbbf24" }} />{" "}
+                {isAr ? "تقييم مستوى اللاعبين في الماتش (من 10)" : "Post-Match Player Ratings (/10)"}
+              </h4>
+              {starters
+                .filter((p) => !p.is_guest && p.user_id && p.user_id !== currentUserId)
+                .map((p) => {
+                  const pRates = peerRatings.filter((r) => r.rated_id === p.user_id);
+                  const avg =
+                    pRates.length > 0
+                      ? (pRates.reduce((acc, r) => acc + Number(r.rating), 0) / pRates.length).toFixed(1)
+                      : null;
+                  const myGiven = pRates.find((r) => r.rater_id === currentUserId)?.rating;
+
+                  return (
+                    <div key={`rate-${p.id}`} className="jk-list-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "6px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <b>{p.display_name}</b>
+                        <span className="jk-badge">
+                          {avg ? `⭐ ${avg}/10 (${pRates.length})` : isAr ? "لم يُقيّم بعد" : "No ratings"}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", gap: "5px", flexWrap: "wrap" }}>
+                        {[6, 7, 8, 9, 10].map((sc) => (
+                          <button
+                            key={sc}
+                            type="button"
+                            className={`jk-btn ${Number(myGiven) === sc ? "jk-btn-primary" : "jk-btn-secondary"} jk-btn-sm`}
+                            style={{ flex: 1, minWidth: "42px" }}
+                            onClick={() => handleRatePeer(p.user_id, sc)}
+                          >
+                            {sc}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      className={`jk-btn ${votedMe ? "jk-btn-primary" : "jk-btn-secondary"} jk-btn-sm`}
-                      style={{ flexShrink: 0 }}
-                      onClick={() => voteMotm(p.user_id)}
-                    >
-                      {votedMe ? (isAr ? "تم اختياره ⭐" : "Voted ⭐") : isAr ? "تصويت" : "Vote"}
-                    </button>
-                  </div>
-                );
-              })
-          ) : (
-            <p className="jk-screen-subtitle" style={{ textAlign: "center", padding: "20px 0" }}>
-              {isAr
-                ? "يُفتح التصويت تلقائيًا عند بداية موعد المباراة ليختار كل لاعب نجم الماتش."
-                : "Voting opens once the match starts."}
-            </p>
+                  );
+                })}
+            </div>
           )}
         </div>
       )}
@@ -3105,8 +3296,8 @@ export default function MatchDetailsScreen({
                   value={editVisibility}
                   onChange={(e) => setEditVisibility(e.target.value)}
                 >
-                  <option value="organizer_only">{isAr ? "خاص بالرابط" : "Private"}</option>
-                  <option value="everyone">{isAr ? "عام للجميع" : "Public"}</option>
+                  <option value="organizer_only">{isAr ? "خاص بالرابط والدعوات" : "Private"}</option>
+                  <option value="everyone">{isAr ? "عام للأصدقاء" : "Friends"}</option>
                 </select>
               </div>
             </div>
