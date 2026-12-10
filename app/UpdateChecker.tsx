@@ -6,6 +6,31 @@ import { getSupabase } from "@/lib/supabase";
 
 export const CURRENT_APP_VERSION = "1.5.0";
 
+export function getRealInstalledVersion(): string {
+  return CURRENT_APP_VERSION;
+}
+
+export function isNewerVersion(remoteVer?: string | null, localVer?: string | null): boolean {
+  if (!remoteVer) return false;
+  const parse = (v: string) =>
+    String(v)
+      .replace(/^v/i, "")
+      .trim()
+      .split(".")
+      .map((n) => parseInt(n, 10) || 0);
+
+  const r = parse(remoteVer);
+  const l = parse(localVer || CURRENT_APP_VERSION);
+  const len = Math.max(r.length, l.length);
+  for (let i = 0; i < len; i++) {
+    const rv = r[i] || 0;
+    const lv = l[i] || 0;
+    if (rv > lv) return true;
+    if (rv < lv) return false;
+  }
+  return false;
+}
+
 export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
   const [release, setRelease] = useState<any>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -23,27 +48,23 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
         .limit(1)
         .maybeSingle();
 
-      if (data && data.version && data.version !== CURRENT_APP_VERSION) {
+      if (data && data.version && isNewerVersion(data.version, CURRENT_APP_VERSION)) {
         setRelease(data);
       }
     })();
   }, []);
 
-  // منع زر الرجوع في الأندرويد إذا كان التحديث إجباريًا
   useEffect(() => {
-    if (!release?.is_mandatory || dismissed) return;
-    let removeListener: (() => void) | undefined;
-    (async () => {
-      try {
-        const { App } = await import("@capacitor/app");
-        const handle = await App.addListener("backButton", () => {
-          // تجاهل زر الرجوع بالكامل لإجبار التحديث
-        });
-        removeListener = () => handle.remove();
-      } catch {}
-    })();
+    if (!release?.is_mandatory || dismissed || typeof window === "undefined") return;
+    const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
+    let handle: any = null;
+    if (appPlugin?.addListener) {
+      handle = appPlugin.addListener("backButton", () => {
+        // منع الرجوع عند تفعيل التحديث الإجباري
+      });
+    }
     return () => {
-      if (removeListener) removeListener();
+      if (handle?.remove) handle.remove();
     };
   }, [release, dismissed]);
 
