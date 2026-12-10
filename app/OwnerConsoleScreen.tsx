@@ -12,6 +12,8 @@ import {
   FileText,
   Flame,
   Info,
+  MinusCircle,
+  RotateCcw,
   Sparkles,
   Trash2,
   Unlock,
@@ -22,11 +24,11 @@ import { getSupabase } from "@/lib/supabase";
 interface OwnerConsoleScreenProps {
   isAr: boolean;
   onBack: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, type?: "success" | "error") => void;
 }
 
 function suggestNextVersion(latestVer?: string): string {
-  const clean = String(latestVer || "1.5.1").replace(/^v/i, "").trim();
+  const clean = String(latestVer || "1.5.3").replace(/^v/i, "").trim();
   const parts = clean.split(".").map((n) => parseInt(n, 10) || 0);
   while (parts.length < 3) parts.push(0);
   parts[2] += 1;
@@ -45,8 +47,8 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
   const [hours, setHours] = useState("24");
   const [selectedUser, setSelectedUser] = useState<any>(null);
 
-  const [newVersion, setNewVersion] = useState("1.5.2");
-  const [minVersion, setMinVersion] = useState("1.0.0");
+  const [newVersion, setNewVersion] = useState("1.5.4");
+  const [minVersion, setMinVersion] = useState("1.5.3");
   const [apkUrl, setApkUrl] = useState(
     "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"
   );
@@ -65,15 +67,23 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
         .from("audit_logs")
         .select("*, profiles:actor_id(display_name)")
         .order("created_at", { ascending: false })
-        .limit(60),
+        .limit(80),
     ]);
-    if (uRes.data) setUsers(uRes.data);
+    if (uRes.data) {
+      setUsers(uRes.data);
+      if (selectedUser) {
+        const refreshed = uRes.data.find((x: any) => x.id === selectedUser.id);
+        if (refreshed) setSelectedUser(refreshed);
+      }
+    }
     if (rRes.data) setReports(rRes.data);
     if (relRes.data) {
       setReleases(relRes.data);
       const latest = relRes.data[0];
       if (latest?.version) {
-        setNewVersion(suggestNextVersion(latest.version));
+        const base = latest.version > "1.5.3" ? latest.version : "1.5.3";
+        setNewVersion(suggestNextVersion(base));
+        setMinVersion(base);
       }
     }
     if (logRes.data) setLogs(logRes.data);
@@ -94,7 +104,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
       p_duration_hours: hrs,
     });
     if (error || !data?.ok) {
-      onNotify(isAr ? `فشل تنفيذ الإجراء: ${data?.error || error?.message}` : "Action failed");
+      onNotify(isAr ? `فشل تنفيذ الإجراء: ${data?.error || error?.message}` : "Action failed", "error");
       return;
     }
     const labels: Record<string, string> = {
@@ -106,7 +116,25 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
     };
     onNotify(isAr ? labels[action] || "تم تنفيذ الإجراء" : "Moderation applied");
     setReason("");
-    setSelectedUser(null);
+    loadAll();
+  }
+
+  async function manageWarnings(targetId: string, clearAll: boolean) {
+    const sb = getSupabase();
+    if (!sb) return;
+    const { data, error } = await sb.rpc("owner_manage_warnings", {
+      p_target_id: targetId,
+      p_clear_all: clearAll,
+    });
+    if (error || !data?.ok) {
+      onNotify(data?.error || error?.message || (isAr ? "تعذر تعديل الإنذارات" : "Failed"), "error");
+      return;
+    }
+    onNotify(
+      clearAll
+        ? isAr ? "تم تصفير جميع الإنذارات بنجاح ✅" : "All warnings cleared"
+        : isAr ? "تمت إزالة إنذار واحد (-1) ✅" : "Removed 1 warning"
+    );
     loadAll();
   }
 
@@ -120,6 +148,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
     if (!sb) return;
     setPublishing(true);
     const cleanVer = newVersion.replace(/^v/i, "").trim();
+    const cleanMin = minVersion.replace(/^v/i, "").trim() || "1.5.3";
     const cleanUrl = apkUrl.trim().startsWith("/")
       ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${apkUrl.trim()}`
       : apkUrl.trim();
@@ -127,17 +156,19 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
 
     const { error } = await sb.from("app_releases").insert({
       version: cleanVer,
-      minimum_supported_version: minVersion.replace(/^v/i, "").trim() || "1.0.0",
+      minimum_supported_version: cleanMin,
       download_url: cleanUrl,
+      apk_url: cleanUrl,
       release_notes: finalNotes,
       release_notes_ar: finalNotes,
       force_update: forceUpdate,
+      is_mandatory: forceUpdate,
       active: true,
     });
 
     setPublishing(false);
     if (error) {
-      onNotify(error.message);
+      onNotify(error.message, "error");
       return;
     }
     onNotify(isAr ? `تم نشر التحديث v${cleanVer} بنجاح!` : `Update v${cleanVer} pushed!`);
@@ -155,18 +186,21 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
       return `${meta.player || actor} سجّل في مباراة (${meta.status === "starter" ? "أساسي" : "انتظار"})`;
     if (act === "withdraw_match") return `${meta.player || actor} اعتذر عن حضور مباراة`;
     if (act === "admin_warn") return `${actor} وجّه إنذارًا رسميًا لأحد الأعضاء`;
+    if (act === "remove_warning") return `${actor} أزال إنذارًا واحدًا عن عضو`;
+    if (act === "clear_warnings") return `${actor} صفّر جميع الإنذارات عن عضو`;
     if (act === "admin_violation") return `${actor} سجّل مخالفة على عضو`;
     if (act === "admin_suspend" || act === "user_suspend")
       return `${actor} أوقف حساب عضو مؤقتًا (${meta.duration_hours || 24} ساعة)`;
     if (act === "admin_ban" || act === "user_ban") return `${actor} حظر حساب عضو نهائيًا`;
     if (act === "admin_unban" || act === "user_unban") return `${actor} فك الحظر عن عضو`;
-    if (act === "assign_assistant") return `${actor} عيّن مساعدًا لإدارة مباراة`;
-    if (act === "remove_assistant") return `${actor} أزال صلاحية مساعد مباراة`;
+    if (act === "follow_user") return `${actor} تابع لاعبًا جديدًا`;
+    if (act === "mutual_friend") return `${actor} أصبح صديقًا مع لاعب آخر`;
     return `${actor} — ${act}`;
   }
 
   const filteredUsers = users.filter((u) =>
-    (u.display_name || "").toLowerCase().includes(search.toLowerCase())
+    (u.display_name || "").toLowerCase().includes(search.toLowerCase()) ||
+    (u.player_code || "").toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -180,32 +214,16 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
       </div>
 
       <div className="jk-tabs" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
-        <button
-          type="button"
-          className={`jk-tab ${tab === "users" ? "active" : ""}`}
-          onClick={() => setTab("users")}
-        >
+        <button type="button" className={`jk-tab ${tab === "users" ? "active" : ""}`} onClick={() => setTab("users")}>
           <Users size={13} /> {isAr ? `الأعضاء (${users.length})` : "Users"}
         </button>
-        <button
-          type="button"
-          className={`jk-tab ${tab === "logs" ? "active" : ""}`}
-          onClick={() => setTab("logs")}
-        >
+        <button type="button" className={`jk-tab ${tab === "logs" ? "active" : ""}`} onClick={() => setTab("logs")}>
           <FileText size={13} /> {isAr ? `النشاطات (${logs.length})` : "Activity"}
         </button>
-        <button
-          type="button"
-          className={`jk-tab ${tab === "reports" ? "active" : ""}`}
-          onClick={() => setTab("reports")}
-        >
+        <button type="button" className={`jk-tab ${tab === "reports" ? "active" : ""}`} onClick={() => setTab("reports")}>
           <Info size={13} /> {isAr ? `البلاغات (${reports.length})` : "Reports"}
         </button>
-        <button
-          type="button"
-          className={`jk-tab ${tab === "updates" ? "active" : ""}`}
-          onClick={() => setTab("updates")}
-        >
+        <button type="button" className={`jk-tab ${tab === "updates" ? "active" : ""}`} onClick={() => setTab("updates")}>
           <Download size={13} /> {isAr ? "تحديث" : "OTA"}
         </button>
       </div>
@@ -217,7 +235,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
               className="jk-input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={isAr ? "ابحث عن عضو بالاسم..." : "Search user..."}
+              placeholder={isAr ? "ابحث عن عضو بالاسم أو الـ ID..." : "Search user by name or ID..."}
             />
           </div>
 
@@ -226,12 +244,11 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
               <div className="jk-match-top">
                 <h4 style={{ margin: 0 }}>
                   {isAr ? `إجراءات ضد: ${selectedUser.display_name}` : `Sanction: ${selectedUser.display_name}`}
+                  <span style={{ fontSize: "12px", color: "#fbbf24", marginInlineStart: "8px" }}>
+                    ({isAr ? `الإنذارات الحالية: ${selectedUser.warnings_count || 0}` : `Warnings: ${selectedUser.warnings_count || 0}`})
+                  </span>
                 </h4>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-secondary jk-btn-sm"
-                  onClick={() => setSelectedUser(null)}
-                >
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setSelectedUser(null)}>
                   ✕
                 </button>
               </div>
@@ -255,51 +272,31 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
                     value={hours}
                     onChange={(e) => setHours(e.target.value)}
                   />
-                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("1")}>
-                    1س
-                  </button>
-                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("24")}>
-                    24س
-                  </button>
-                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("168")}>
-                    أسبوع
-                  </button>
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("1")}>1س</button>
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("24")}>24س</button>
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setHours("168")}>أسبوع</button>
                 </div>
               </div>
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-warn jk-btn-sm"
-                  onClick={() => moderateUser(selectedUser.id, "warn")}
-                >
-                  <AlertTriangle size={14} /> {isAr ? "إنذار رسمي" : "Warn"}
+                <button type="button" className="jk-btn jk-btn-warn jk-btn-sm" onClick={() => moderateUser(selectedUser.id, "warn")}>
+                  <AlertTriangle size={14} /> {isAr ? "إنذار رسمي (+1)" : "Warn"}
                 </button>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-warn jk-btn-sm"
-                  onClick={() => moderateUser(selectedUser.id, "violation")}
-                >
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => manageWarnings(selectedUser.id, false)}>
+                  <MinusCircle size={14} /> {isAr ? "إزالة إنذار (-1)" : "Remove 1 Warning"}
+                </button>
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => manageWarnings(selectedUser.id, true)}>
+                  <RotateCcw size={14} /> {isAr ? "تصفير الإنذارات (0)" : "Clear Warnings"}
+                </button>
+                <button type="button" className="jk-btn jk-btn-warn jk-btn-sm" onClick={() => moderateUser(selectedUser.id, "violation")}>
                   <Flame size={14} /> {isAr ? "مخالفة" : "Violation"}
                 </button>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-danger jk-btn-sm"
-                  onClick={() => moderateUser(selectedUser.id, "suspend")}
-                >
+                <button type="button" className="jk-btn jk-btn-danger jk-btn-sm" onClick={() => moderateUser(selectedUser.id, "suspend")}>
                   <Clock size={14} /> {isAr ? `إيقاف ${hours} ساعة` : `Suspend ${hours}h`}
                 </button>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-danger jk-btn-sm"
-                  onClick={() => moderateUser(selectedUser.id, "ban")}
-                >
+                <button type="button" className="jk-btn jk-btn-danger jk-btn-sm" onClick={() => moderateUser(selectedUser.id, "ban")}>
                   <Ban size={14} /> {isAr ? "تبنيد دائم" : "Permanent Ban"}
                 </button>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-primary jk-btn-sm"
-                  onClick={() => moderateUser(selectedUser.id, "unban")}
-                >
+                <button type="button" className="jk-btn jk-btn-primary jk-btn-sm" onClick={() => moderateUser(selectedUser.id, "unban")}>
                   <Unlock size={14} /> {isAr ? "فك الحظر" : "Unban"}
                 </button>
               </div>
@@ -313,10 +310,11 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                     <b>{u.display_name}</b>
+                    {u.player_code && <span className="jk-badge">{u.player_code}</span>}
                     {u.role === "owner" && <span className="jk-badge">المالك</span>}
                     {st === "banned" && <span className="jk-badge danger">محظور نهائيًا</span>}
                     {st === "suspended" && <span className="jk-badge danger">موقوف مؤقتًا</span>}
-                    {st === "warned" && <span className="jk-badge warn">إنذارات: {u.warnings_count}</span>}
+                    {(u.warnings_count || 0) > 0 && <span className="jk-badge warn">إنذارات: {u.warnings_count}</span>}
                   </div>
                   <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
                     {u.ban_reason || (st === "active" ? (isAr ? "نشط" : "Active") : st)}
@@ -378,10 +376,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
                 className="jk-btn jk-btn-primary jk-btn-sm"
                 onClick={async () => {
                   const sb = getSupabase();
-                  await sb
-                    ?.from("reports")
-                    .update({ status: "resolved", admin_response: "تمت المعالجة" })
-                    .eq("id", rep.id);
+                  await sb?.from("reports").update({ status: "resolved", admin_response: "تمت المعالجة" }).eq("id", rep.id);
                   loadAll();
                 }}
               >
@@ -405,21 +400,11 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
             <div className="jk-row-2">
               <div className="jk-field">
                 <label className="jk-label">{isAr ? "رقم الإصدار الجديد (تلقائي)" : "New Version"}</label>
-                <input
-                  className="jk-input"
-                  value={newVersion}
-                  onChange={(e) => setNewVersion(e.target.value)}
-                  required
-                />
+                <input className="jk-input" value={newVersion} onChange={(e) => setNewVersion(e.target.value)} required />
               </div>
               <div className="jk-field">
                 <label className="jk-label">{isAr ? "أقل إصدار مدعوم" : "Min Version"}</label>
-                <input
-                  className="jk-input"
-                  value={minVersion}
-                  onChange={(e) => setMinVersion(e.target.value)}
-                  required
-                />
+                <input className="jk-input" value={minVersion} onChange={(e) => setMinVersion(e.target.value)} required />
               </div>
             </div>
 
@@ -431,25 +416,13 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
             <div className="jk-field">
               <label className="jk-label">{isAr ? "إضافة سريعة لمميزات التحديث:" : "Quick Note Templates:"}</label>
               <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" }}>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-secondary jk-btn-sm"
-                  onClick={() => appendNoteTemplate("✨ ميزة جديدة: ")}
-                >
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => appendNoteTemplate("✨ ميزة جديدة: ")}>
                   + ميزة جديدة
                 </button>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-secondary jk-btn-sm"
-                  onClick={() => appendNoteTemplate("🛠️ إصلاح: ")}
-                >
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => appendNoteTemplate("🛠️ إصلاح: ")}>
                   + إصلاح خطأ
                 </button>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-secondary jk-btn-sm"
-                  onClick={() => appendNoteTemplate("⚡ تحسين السرعة والتصميم: ")}
-                >
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => appendNoteTemplate("⚡ تحسين السرعة والتصميم: ")}>
                   + تحسين الأداء
                 </button>
               </div>
@@ -463,7 +436,6 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
               />
             </div>
 
-            {/* معاينة حية لشكل النافذة عند اللاعبين */}
             <div
               style={{
                 padding: "12px",
@@ -486,7 +458,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
 
             <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", marginBottom: "14px" }}>
               <input type="checkbox" checked={forceUpdate} onChange={(e) => setForceUpdate(e.target.checked)} />
-              <span>{isAr ? "تحديث إجباري" : "Force update"}</span>
+              <span>{isAr ? "تحديث إجباري (قفل التطبيق حتى يتم التحديث)" : "Force update"}</span>
             </label>
 
             <button type="submit" className="jk-btn jk-btn-primary jk-btn-full" disabled={publishing}>
@@ -505,6 +477,9 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
                       <span className={`jk-badge ${rel.active ? "" : "danger"}`}>
                         {rel.active ? (isAr ? "مفعّل" : "Active") : isAr ? "متوقف" : "Inactive"}
                       </span>
+                      {(rel.force_update || rel.is_mandatory) && (
+                        <span className="jk-badge warn">{isAr ? "إجباري" : "Mandatory"}</span>
+                      )}
                     </div>
                     <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "3px", whiteSpace: "pre-line" }}>
                       {rel.release_notes_ar || rel.release_notes}

@@ -1,25 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { registerPlugin } from "@capacitor/core";
 import { Download, ShieldAlert, Sparkles, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
-export const CURRENT_APP_VERSION = "1.5.2";
-export const CURRENT_APP_BUILD = "31";
+const CapApp = registerPlugin<any>("App");
 
-export function incrementPatchVersion(ver?: string | null): string {
-  const clean = String(ver || CURRENT_APP_VERSION).replace(/^v/i, "").trim();
-  const parts = clean.split(".").map((n) => parseInt(n, 10) || 0);
-  while (parts.length < 3) parts.push(0);
-  parts[parts.length - 1] = parts[parts.length - 1] + 1;
-  return parts.join(".");
-}
+export const CURRENT_APP_VERSION = "1.5.3";
+export const CURRENT_APP_BUILD = "30";
 
 export async function getRealInstalledVersion(): Promise<{ version: string; build: string }> {
   try {
-    const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
-    if (appPlugin?.getInfo) {
-      const info = await appPlugin.getInfo();
+    if (CapApp?.getInfo) {
+      const info = await CapApp.getInfo();
       if (info?.version) {
         return {
           version: String(info.version),
@@ -73,13 +67,12 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
 
       if (!data) return;
 
-      const minVer = data.min_supported_version || data.minimum_supported_version;
-      const isMandatory = Boolean(data.is_mandatory ?? data.force_update);
+      const minVer = data.minimum_supported_version || data.min_supported_version;
       const belowMin = Boolean(minVer) && isNewerVersion(minVer, version);
       const hasNewer = Boolean(data.version) && isNewerVersion(data.version, version);
 
       if (belowMin || hasNewer) {
-        const mustForce = isMandatory || belowMin;
+        const mustForce = Boolean(data.force_update || data.is_mandatory) || belowMin;
         setForceLocked(mustForce);
         setRelease(data);
         if (mustForce) setDismissed(false);
@@ -88,9 +81,8 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
 
     checkReleases();
 
-    // مراقبة لحظية لأي تحديث إجباري يُنشر أثناء فتح التطبيق
     const chan = sb
-      .channel("live_app_releases_watch")
+      .channel("live_app_releases_v153")
       .on("postgres_changes", { event: "*", schema: "public", table: "app_releases" }, () => {
         checkReleases();
       })
@@ -101,37 +93,29 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
     };
   }, []);
 
-  // قفل زر الرجوع في الهاتف تمامًا عند تفعيل التحديث الإجباري
   useEffect(() => {
-    if (!release || !forceLocked || dismissed || typeof window === "undefined") return;
-    window.history.pushState({ jkForceUpdate: true }, "");
-    const onPop = () => {
-      window.history.pushState({ jkForceUpdate: true }, "");
-    };
-    window.addEventListener("popstate", onPop);
-
-    const appPlugin = (window as any)?.Capacitor?.Plugins?.App;
+    if (!release || !forceLocked || dismissed) return;
     let handle: any = null;
-    if (appPlugin?.addListener) {
-      handle = appPlugin.addListener("backButton", () => {
-        // منع الخروج أو الرجوع نهائيًا
-      });
+    if (CapApp?.addListener) {
+      CapApp.addListener("backButton", () => {
+        // قفل زر الرجوع بالكامل عند تفعيل التحديث الإجباري
+      })
+        .then((l: any) => {
+          handle = l;
+        })
+        .catch(() => {});
     }
-
     return () => {
-      window.removeEventListener("popstate", onPop);
-      if (handle?.remove) handle.remove();
+      handle?.remove?.();
     };
   }, [release, forceLocked, dismissed]);
 
   if (!release || (dismissed && !forceLocked)) return null;
 
-  const rawApkUrl = release.apk_url || release.download_url || "";
-  const apkUrl = rawApkUrl
-    ? rawApkUrl.startsWith("/")
-      ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${rawApkUrl}`
-      : rawApkUrl
-    : "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
+  const rawUrl = release.download_url || release.apk_url;
+  const apkUrl = rawUrl?.startsWith("/")
+    ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${rawUrl}`
+    : rawUrl || "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
 
   return (
     <div
@@ -143,7 +127,7 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
         alignItems: "center",
         justifyContent: "center",
         padding: "16px",
-        background: forceLocked ? "rgba(2, 6, 5, 0.97)" : "rgba(0, 0, 0, 0.8)",
+        background: forceLocked ? "rgba(2, 6, 5, 0.97)" : "rgba(0, 0, 0, 0.82)",
         backdropFilter: "blur(10px)",
       }}
       onClick={() => {
@@ -151,17 +135,18 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
       }}
     >
       <div
-        className="jk-msg-menu-card"
+        className="jk-card"
         style={{
           width: "100%",
           maxWidth: "420px",
+          marginBottom: 0,
           border: forceLocked ? "2px solid #ef4444" : "1.5px solid #10b981",
-          boxShadow: "0 28px 70px rgba(0,0,0,0.9)",
+          boxShadow: "0 28px 70px rgba(0,0,0,0.92)",
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="jk-match-top" style={{ marginBottom: "10px" }}>
-          <span className={`jk-badge ${forceLocked ? "full" : ""}`}>
+          <span className={`jk-badge ${forceLocked ? "danger" : ""}`}>
             {forceLocked ? (
               <>
                 <ShieldAlert size={13} /> {isAr ? "تحديث إجباري مطلوب" : "Mandatory Update"}
@@ -181,8 +166,8 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
 
         <h3 style={{ margin: "0 0 8px", fontSize: "18px", color: "#fff" }}>
           {isAr
-            ? `يتوفر إصدار جديد من JOKR-KORA (v${release.version})`
-            : `JOKR-KORA v${release.version} Available`}
+            ? `يتوفر إصدار جديد من JOKR KORA (v${release.version})`
+            : `JOKR KORA v${release.version} Available`}
         </h3>
 
         <p style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: 1.6, whiteSpace: "pre-line" }}>

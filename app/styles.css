@@ -1305,3 +1305,170 @@ html, body {
   letter-spacing: 0.6px;
   cursor: pointer;
 }
+
+
+/* ============================================================
+ * JOKR KORA v1.5.3 — Production Cleanup Override
+ * This section cleans up duplicates from v1.3.x - v1.5.1
+ * DO NOT DELETE previous sections — this overrides them safely
+ * ============================================================ */
+
+/* 1) Viewport fix for iOS Safari (chat fullscreen) */
+.jk-fullscreen-chat {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* 2) Safe area for bottom nav (iPhone notch) */
+.jk-bottom-nav {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.jk-app {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 3) Chat scroll performance — disable expensive background patterns */
+.jk-chat-scroll {
+  /* Override the expensive 4-layer pattern from v1.3.3 */
+  background-color: var(--bg-primary) !important;
+  background-image: none !important;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.jk-chat-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.jk-chat-scroll::-webkit-scrollbar-thumb {
+  background: rgba(16, 185, 129, 0.3);
+  border-radius: 3px;
+}
+
+/* 4) Accessibility — respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .jk-screen,
+  .jk-center-toast-card,
+  .jk-check-circle,
+  .jk-check-mark,
+  .jk-crest-orb,
+  .jk-crest-orb::after,
+  .jk-dots span {
+    animation: none !important;
+  }
+}
+
+/* 5) Touch responsiveness — remove 300ms delay */
+.jk-btn,
+.jk-tab,
+.jk-nav-item,
+.jk-side-btn {
+  touch-action: manipulation;
+}
+
+/* 6) Image performance — prevent layout shift */
+.jk-initials-avatar {
+  background-color: var(--bg-elevated);
+}
+
+.jk-initials-avatar[src] {
+  background-color: transparent;
+}
+
+/* 7) Chat bubble performance */
+.jk-bubble {
+  will-change: auto;
+  contain: layout style;
+}
+
+/* 8) Override duplicated animations (keep latest) */
+@keyframes jkPulseRing {
+  0% { transform: scale(0.92); opacity: 0.55; }
+  50% { transform: scale(1.06); opacity: 0.95; }
+  100% { transform: scale(0.92); opacity: 0.55; }
+}
+
+@keyframes jkFloatCrest {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes jkSlideUpFade {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 9) Fix duplicate .jk-tactical-pitch — keep latest */
+.jk-tactical-pitch {
+  position: relative;
+  border-radius: 20px;
+  padding: 16px 12px;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      #0c3b29 0px, #0c3b29 36px,
+      #0a3122 36px, #0a3122 72px
+    );
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.45), 0 10px 26px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+/* 10) Fix bottom nav height when keyboard opens on mobile */
+@media (max-width: 767px) {
+  .jk-bottom-nav {
+    position: fixed !important;
+    bottom: 0 !important;
+  }
+
+  body {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+/* 11) Dark mode scrollbar (desktop) */
+@media (min-width: 768px) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(16, 185, 129, 0.3) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgba(16, 185, 129, 0.3);
+    border-radius: 4px;
+  }
+}
+
+/* 12) Reduce layout thrashing on animations */
+.jk-btn {
+  transition: transform 0.14s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* 13) Fix modal backdrop for high-DPI screens */
+.jk-center-toast-backdrop,
+.jk-msg-menu-sheet {
+  will-change: opacity;
+}
