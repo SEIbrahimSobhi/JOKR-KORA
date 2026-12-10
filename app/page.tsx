@@ -134,7 +134,7 @@ export default function JokrKoraApp() {
 
   // الملف الشخصي وكلمة المرور
   const [pName, setPName] = useState("");
-  const [pPos, setPPos] = useState("جوكر");
+  const [pPos, setPPos] = useState("عشوائي");
   const [pPhone, setPPhone] = useState("");
   const [pPhoneVis, setPPhoneVis] = useState(false);
   const [oldPass, setOldPass] = useState("");
@@ -238,7 +238,7 @@ export default function JokrKoraApp() {
     if (profRes.data) {
       setProfile(profRes.data);
       setPName(profRes.data.display_name || "");
-      setPPos(profRes.data.position || "جوكر");
+      setPPos(profRes.data.position || "عشوائي");
       setPPhone(profRes.data.phone || "");
       setPPhoneVis(Boolean(profRes.data.phone_visible));
       if (profRes.data.preferred_language) setLang(profRes.data.preferred_language);
@@ -1225,6 +1225,7 @@ export default function JokrKoraApp() {
                   <div className="jk-field">
                     <label className="jk-label">{isAr ? "المركز المفضل" : "Position"}</label>
                     <select className="jk-select" value={pPos} onChange={(e) => setPPos(e.target.value)}>
+                      <option value="عشوائي">عشوائي (تلقائي في التشكيلة)</option>
                       <option value="جوكر">جوكر (شامل)</option>
                       <option value="مهاجم">مهاجم</option>
                       <option value="صانع ألعاب">صانع ألعاب</option>

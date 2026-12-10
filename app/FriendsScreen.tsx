@@ -239,13 +239,17 @@ export default function FriendsScreen({
                     style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", minWidth: 0, flex: 1 }}
                     onClick={() => onOpenPlayer(p.id)}
                   >
-                    <span className="jk-initials-avatar" style={{ width: "40px", height: "40px", minWidth: "40px" }}>
-                      {(p.display_name || "P").charAt(0).toUpperCase()}
-                    </span>
+                    {p.avatar_url ? (
+                      <img src={p.avatar_url} alt={p.display_name} className="jk-initials-avatar" style={{ width: "40px", height: "40px", minWidth: "40px", objectFit: "cover" }} />
+                    ) : (
+                      <span className="jk-initials-avatar" style={{ width: "40px", height: "40px", minWidth: "40px" }}>
+                        {(p.display_name || "P").charAt(0).toUpperCase()}
+                      </span>
+                    )}
                     <div style={{ minWidth: 0 }}>
                       <b style={{ display: "block", fontSize: "14px" }}>{p.display_name}</b>
                       <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                        {p.position || "جوكر"} · {p.player_code}
+                        {p.position || "عشوائي"} · {p.player_code}
                       </span>
                     </div>
                   </div>
@@ -290,9 +294,13 @@ export default function FriendsScreen({
                     style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", minWidth: 0, flex: 1 }}
                     onClick={() => onOpenPlayer(p.id)}
                   >
-                    <span className="jk-initials-avatar" style={{ width: "38px", height: "38px", minWidth: "38px" }}>
-                      {(p.display_name || "P").charAt(0).toUpperCase()}
-                    </span>
+                    {p.avatar_url ? (
+                      <img src={p.avatar_url} alt={p.display_name} className="jk-initials-avatar" style={{ width: "38px", height: "38px", minWidth: "38px", objectFit: "cover" }} />
+                    ) : (
+                      <span className="jk-initials-avatar" style={{ width: "38px", height: "38px", minWidth: "38px" }}>
+                        {(p.display_name || "P").charAt(0).toUpperCase()}
+                      </span>
+                    )}
                     <div>
                       <b style={{ display: "block", fontSize: "14px" }}>{p.display_name}</b>
                       <span style={{ fontSize: "11px", color: isMutual ? "#34d399" : "var(--text-secondary)" }}>
@@ -328,9 +336,13 @@ export default function FriendsScreen({
                     style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", minWidth: 0, flex: 1 }}
                     onClick={() => onOpenPlayer(p.id)}
                   >
-                    <span className="jk-initials-avatar" style={{ width: "38px", height: "38px", minWidth: "38px" }}>
-                      {(p.display_name || "P").charAt(0).toUpperCase()}
-                    </span>
+                    {p.avatar_url ? (
+                      <img src={p.avatar_url} alt={p.display_name} className="jk-initials-avatar" style={{ width: "38px", height: "38px", minWidth: "38px", objectFit: "cover" }} />
+                    ) : (
+                      <span className="jk-initials-avatar" style={{ width: "38px", height: "38px", minWidth: "38px" }}>
+                        {(p.display_name || "P").charAt(0).toUpperCase()}
+                      </span>
+                    )}
                     <div>
                       <b style={{ display: "block", fontSize: "14px" }}>{p.display_name}</b>
                       <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{p.player_code}</span>
@@ -360,7 +372,7 @@ export default function FriendsScreen({
               className="jk-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? "اكتب الاسم الكامل أو الـ ID (مثل JK-ROYAL1)..." : "Exact Name or ID (JK-...)..."}
+              placeholder={isAr ? "اكتب الاسم الكامل أو الـ ID (مثل 100)..." : "Exact Name or ID (101)..."}
             />
             <button type="submit" className="jk-btn jk-btn-primary" disabled={searching}>
               <Search size={16} />
@@ -387,13 +399,17 @@ export default function FriendsScreen({
                     style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", minWidth: 0, flex: 1 }}
                     onClick={() => onOpenPlayer(p.id)}
                   >
-                    <span className="jk-initials-avatar" style={{ width: "40px", height: "40px", minWidth: "40px" }}>
-                      {(p.display_name || "P").charAt(0).toUpperCase()}
-                    </span>
+                    {p.avatar_url ? (
+                      <img src={p.avatar_url} alt={p.display_name} className="jk-initials-avatar" style={{ width: "40px", height: "40px", minWidth: "40px", objectFit: "cover" }} />
+                    ) : (
+                      <span className="jk-initials-avatar" style={{ width: "40px", height: "40px", minWidth: "40px" }}>
+                        {(p.display_name || "P").charAt(0).toUpperCase()}
+                      </span>
+                    )}
                     <div>
                       <b style={{ display: "block", fontSize: "14px" }}>{p.display_name}</b>
                       <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                        {p.position || "جوكر"} · {p.player_code}
+                        {p.position || "عشوائي"} · {p.player_code}
                       </span>
                     </div>
                   </div>

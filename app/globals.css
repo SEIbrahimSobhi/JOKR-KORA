@@ -1,0 +1,30 @@
+
+/* ═══ JOKR-KORA v1.5.4: Fixed Bottom & Top Navigation Bars ═══ */
+.jk-app {
+  min-height: 100dvh;
+  padding-bottom: 84px !important;
+}
+.jk-appbar {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 900 !important;
+  backdrop-filter: blur(14px);
+}
+.jk-bottom-nav {
+  position: fixed !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  z-index: 950 !important;
+  padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
+}
+@media (min-width: 860px) {
+  .jk-bottom-nav {
+    display: none !important;
+  }
+  .jk-app {
+    padding-bottom: 24px !important;
+  }
+}

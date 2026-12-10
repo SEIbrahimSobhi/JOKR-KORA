@@ -7,8 +7,8 @@ import { getSupabase } from "@/lib/supabase";
 
 const CapApp = registerPlugin<any>("App");
 
-export const CURRENT_APP_VERSION = "1.5.3";
-export const CURRENT_APP_BUILD = "30";
+export const CURRENT_APP_VERSION = "1.5.4";
+export const CURRENT_APP_BUILD = "31";
 
 export async function getRealInstalledVersion(): Promise<{ version: string; build: string }> {
   try {
