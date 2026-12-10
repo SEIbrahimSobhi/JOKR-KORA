@@ -195,11 +195,7 @@ export default function FriendsScreen({
       <div className="jk-screen-header">
         <div>
           <h2 className="jk-screen-title">{isAr ? "أصدقائي ومجموعتي" : "Friends & Squad"}</h2>
-          <p className="jk-screen-subtitle">
-            {isAr
-              ? "الأصدقاء هم من بينك وبينهم متابعة متبادلة فقط"
-              : "Friends are mutual followers only"}
-          </p>
+          
         </div>
         {myPlayerCode && (
           <button

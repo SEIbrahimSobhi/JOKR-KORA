@@ -238,7 +238,7 @@ export default function JokrKoraApp() {
     if (profRes.data) {
       setProfile(profRes.data);
       setPName(profRes.data.display_name || "");
-      setPPos(profRes.data.position || "عشوائي");
+      setPPos((profRes.data.role === "owner" || profRes.data.is_owner) ? "جوكر (شامل)" : (profRes.data.position || "عشوائي"));
       setPPhone(profRes.data.phone || "");
       setPPhoneVis(Boolean(profRes.data.phone_visible));
       if (profRes.data.preferred_language) setLang(profRes.data.preferred_language);
@@ -767,26 +767,28 @@ export default function JokrKoraApp() {
     <ErrorBoundary>
       <main className={theme === "light" ? "jk-app light" : "jk-app"} dir={isAr ? "rtl" : "ltr"}>
         <header className="jk-appbar">
-          <div className="jk-brand" onClick={() => navigateTo("home")} style={{ cursor: "pointer" }}>
-            <div className="jk-brand-icon">
-              <Trophy size={22} />
-            </div>
-            <div>
-              <div className="jk-brand-title" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                <span>JOKR <span>KORA</span></span>
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); navigateTo("version"); }}
-                  style={{
-                    fontSize: "10px", fontWeight: 800, padding: "2px 6px", borderRadius: "999px",
-                    background: "var(--accent-glow)", color: "var(--accent-bright)",
-                    border: "1px solid rgba(16, 185, 129, 0.35)", cursor: "pointer",
-                  }}
-                >
-                  v{appVer}
-                </button>
+          <div className="jk-brand" onClick={() => navigateTo("home")} style={{ cursor: "pointer", minWidth: 0 }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "3px", flexShrink: 0 }}>
+              <div className="jk-brand-icon">
+                <Trophy size={21} />
               </div>
-              <span className="jk-brand-sub">
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); navigateTo("version"); }}
+                style={{
+                  fontSize: "9.5px", fontWeight: 800, padding: "1px 6px", borderRadius: "999px",
+                  background: "var(--accent-glow)", color: "var(--accent-bright)",
+                  border: "1px solid rgba(16, 185, 129, 0.35)", cursor: "pointer", lineHeight: 1.3,
+                }}
+              >
+                v{appVer}
+              </button>
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div className="jk-brand-title" style={{ whiteSpace: "nowrap" }}>
+                <span>JOKR <span>KORA</span></span>
+              </div>
+              <span className="jk-brand-sub" style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {isOwner
                   ? isAr ? "حساب المالك · إبراهيم صبحي" : "Owner · Ibrahim Sobhy"
                   : isAr ? "إدارة المباريات والفرق" : "Match & Squad Manager"}
@@ -794,9 +796,14 @@ export default function JokrKoraApp() {
             </div>
           </div>
 
-          <button type="button" className="jk-user-pill" onClick={() => navigateTo("profile")}>
+          <button
+            type="button"
+            className="jk-user-pill"
+            style={{ maxWidth: "165px", flexShrink: 0 }}
+            onClick={() => navigateTo("profile")}
+          >
             <UserAvatar name={displayName} avatarUrl={profile?.avatar_url} size={28} />
-            <span>{displayName}</span>
+            <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{displayName}</span>
           </button>
         </header>
 
@@ -1108,9 +1115,9 @@ export default function JokrKoraApp() {
                   const t = String(n.title_ar || "");
                   const rawCat = String(n.category || "").toLowerCase();
                   const cat =
-                    rawCat === "follows" || t.includes("متابعة جديدة")
+                    rawCat === "follows" || t.includes("متابعة")
                       ? "follows"
-                      : rawCat === "friends" || t.includes("أصدقاء") || t.includes("صديق") || t.includes("دعوة")
+                      : rawCat === "friends" || t.includes("أصدقاء") || t.includes("صديق") || t.includes("دعوة") || t.includes("إضافتك")
                       ? "friends"
                       : "system";
                   return cat === notifTab;
@@ -1189,7 +1196,7 @@ export default function JokrKoraApp() {
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", marginBottom: isOwner ? "14px" : 0 }}>
+                <div style={{ display: "grid", gridTemplateColumns: isOwner ? "repeat(2, 1fr)" : "repeat(3, 1fr)", gap: "8px", marginBottom: isOwner ? "14px" : 0 }}>
                   <div style={{ padding: "10px 6px", borderRadius: "12px", background: "var(--bg-primary)", textAlign: "center", border: "1px solid var(--border-color)" }}>
                     <div style={{ fontSize: "18px", fontWeight: 900, color: "var(--accent-bright)" }}>{myStats.matches}</div>
                     <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{isAr ? "مبارياتي" : "Matches"}</div>
@@ -1198,10 +1205,12 @@ export default function JokrKoraApp() {
                     <div style={{ fontSize: "18px", fontWeight: 900, color: "#fbbf24" }}>👑 {myStats.motm}</div>
                     <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{isAr ? "رجل المباراة" : "MOTM"}</div>
                   </div>
-                  <div style={{ padding: "10px 6px", borderRadius: "12px", background: "var(--bg-primary)", textAlign: "center", border: "1px solid var(--border-color)" }}>
-                    <div style={{ fontSize: "18px", fontWeight: 900, color: "#34d399" }}>{myStats.commitment}%</div>
-                    <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{isAr ? "الالتزام" : "Commitment"}</div>
-                  </div>
+                  {!isOwner && (
+                    <div style={{ padding: "10px 6px", borderRadius: "12px", background: "var(--bg-primary)", textAlign: "center", border: "1px solid var(--border-color)" }}>
+                      <div style={{ fontSize: "18px", fontWeight: 900, color: "#34d399" }}>{myStats.commitment}%</div>
+                      <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{isAr ? "الالتزام" : "Commitment"}</div>
+                    </div>
+                  )}
                 </div>
 
                 {isOwner && (
@@ -1235,7 +1244,7 @@ export default function JokrKoraApp() {
                   </div>
                   <div className="jk-field">
                     <label className="jk-label">{isAr ? "المركز المفضل" : "Position"}</label>
-                    <select className="jk-select" value={pPos} onChange={(e) => setPPos(e.target.value)}>
+                    <select className="jk-select" value={isOwner ? "جوكر (شامل)" : pPos} disabled={isOwner} onChange={(e) => setPPos(e.target.value)}>
                       <option value="عشوائي">عشوائي (تلقائي في التشكيلة)</option>
                       <option value="جوكر">جوكر (شامل)</option>
                       <option value="مهاجم">مهاجم</option>

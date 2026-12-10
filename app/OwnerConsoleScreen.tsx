@@ -41,13 +41,14 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
   const [reports, setReports] = useState<any[]>([]);
   const [releases, setReleases] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
+  const [logFilter, setLogFilter] = useState<"all" | "matches" | "moderation">("all");
 
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
   const [hours, setHours] = useState("24");
   const [selectedUser, setSelectedUser] = useState<any>(null);
 
-  const [newVersion, setNewVersion] = useState("1.5.6");
+  const [newVersion, setNewVersion] = useState("1.5.7");
   const [minVersion, setMinVersion] = useState("1.5.6");
   const [apkUrl, setApkUrl] = useState(
     "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"
@@ -347,7 +348,27 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
           {logs.length === 0 && (
             <p className="jk-screen-subtitle">{isAr ? "لا توجد نشاطات مسجلة بعد." : "No activity yet."}</p>
           )}
-          {logs.map((item) => (
+          {logs.length > 0 && (
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "10px" }}>
+              <button type="button" className={`jk-btn jk-btn-sm ${logFilter === "all" ? "jk-btn-primary" : "jk-btn-secondary"}`} onClick={() => setLogFilter("all")}>
+                {isAr ? "الكل" : "All"}
+              </button>
+              <button type="button" className={`jk-btn jk-btn-sm ${logFilter === "matches" ? "jk-btn-primary" : "jk-btn-secondary"}`} onClick={() => setLogFilter("matches")}>
+                {isAr ? "الحجوزات" : "Matches"}
+              </button>
+              <button type="button" className={`jk-btn jk-btn-sm ${logFilter === "moderation" ? "jk-btn-primary" : "jk-btn-secondary"}`} onClick={() => setLogFilter("moderation")}>
+                {isAr ? "الأعضاء والإنذارات" : "Members"}
+              </button>
+            </div>
+          )}
+          {logs
+            .filter((item) => {
+              const a = String(item.action || "");
+              if (logFilter === "matches") return a.includes("match");
+              if (logFilter === "moderation") return a.includes("warn") || a.includes("ban") || a.includes("suspend") || a.includes("violation") || a.includes("follow") || a.includes("friend");
+              return true;
+            })
+            .map((item) => (
             <div key={item.id} className="jk-list-row" style={{ fontSize: "12.5px" }}>
               <div>{formatAuditAction(item)}</div>
               <span style={{ color: "var(--text-secondary)", flexShrink: 0 }}>

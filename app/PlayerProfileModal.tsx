@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Shield, Star, Trophy, UserPlus, X } from "lucide-react";
+import { Ban, Copy, Flag, MoreVertical, Phone, Shield, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
 interface PlayerProfileModalProps {
@@ -19,98 +19,72 @@ export default function PlayerProfileModal({
   onClose,
   onNotify,
 }: PlayerProfileModalProps) {
-  const [profile, setProfile] = useState<any>(null);
-  const [matchesCount, setMatchesCount] = useState(0);
-  const [motmCount, setMotmCount] = useState(0);
-  const [friendRow, setFriendRow] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-
-  async function load() {
-    const sb = getSupabase();
-    if (!sb) return;
-    setLoading(true);
-    const [pRes, mRes, vRes, fRes] = await Promise.all([
-      sb.from("profiles").select("*").eq("id", userId).maybeSingle(),
-      sb
-        .from("participants")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .eq("status", "starter"),
-      sb
-        .from("motm_votes")
-        .select("match_id", { count: "exact", head: true })
-        .eq("candidate_user_id", userId),
-      sb
-        .from("user_friends")
-        .select("*")
-        .eq("user_id", currentUserId)
-        .eq("friend_id", userId)
-        .maybeSingle(),
-    ]);
-    if (pRes.data) setProfile(pRes.data);
-    setMatchesCount(mRes.count || 0);
-    setMotmCount(vRes.count || 0);
-    setFriendRow(fRes.data || null);
-    setLoading(false);
-  }
+  const [player, setPlayer] = useState<any>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("سلوك غير رياضي");
+  const [reportDetails, setReportDetails] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    load();
+    const sb = getSupabase();
+    if (!sb || !userId) return;
+    sb.from("profiles")
+      .select("id, display_name, avatar_url, position, player_code, phone, phone_visible, role, is_owner")
+      .eq("id", userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) setPlayer(data);
+      });
   }, [userId]);
 
-  async function toggleFriend() {
-    const sb = getSupabase();
-    if (!sb || userId === currentUserId) return;
-    if (friendRow) {
-      await sb.from("user_friends").delete().eq("user_id", currentUserId).eq("friend_id", userId);
-      setFriendRow(null);
-      onNotify(isAr ? "تمت الإزالة من قائمة الأصدقاء" : "Removed from friends");
-    } else {
-      const { data } = await sb
-        .from("user_friends")
-        .insert({ user_id: currentUserId, friend_id: userId, is_favorite: false })
-        .select("*")
-        .single();
-      setFriendRow(data);
-      onNotify(isAr ? "تمت إضافة اللاعب إلى أصدقائك" : "Added to friends");
-    }
-  }
+  if (!player) return null;
 
-  async function toggleFav() {
+  const isTargetOwner = player.role === "owner" || player.is_owner === true;
+  const posLabel = isTargetOwner ? "جوكر (شامل)" : player.position || "عشوائي";
+
+  async function submitReport(e: React.FormEvent) {
+    e.preventDefault();
     const sb = getSupabase();
-    if (!sb || userId === currentUserId) return;
-    if (!friendRow) {
-      const { data } = await sb
-        .from("user_friends")
-        .insert({ user_id: currentUserId, friend_id: userId, is_favorite: true })
-        .select("*")
-        .single();
-      setFriendRow(data);
-      onNotify(isAr ? "تمت الإضافة إلى الأصدقاء المفضلين ⭐" : "Added to favorites");
+    if (!sb) return;
+    setSubmitting(true);
+    const { error } = await sb.from("reports").insert({
+      reporter_id: currentUserId,
+      reported_user_id: player.id,
+      reason: reportReason,
+      details: reportDetails.trim() || `بلاغ ضد اللاعب ${player.display_name} (ID: ${player.player_code || "-"})`,
+      status: "open",
+    });
+    setSubmitting(false);
+    if (error) {
+      onNotify(error.message, "error");
       return;
     }
-    const next = !friendRow.is_favorite;
-    await sb
-      .from("user_friends")
-      .update({ is_favorite: next })
-      .eq("user_id", currentUserId)
-      .eq("friend_id", userId);
-    setFriendRow({ ...friendRow, is_favorite: next });
-    onNotify(next ? (isAr ? "تم تعيين الصديق كمفضل ⭐" : "Marked as favorite") : (isAr ? "تمت الإزالة من المفضلين" : "Unfavorited"));
+    onNotify(isAr ? "تم إرسال البلاغ لمالك التطبيق بنجاح ✅" : "Report submitted");
+    setReportOpen(false);
+    onClose();
   }
 
-  const noShows = Number(profile?.no_shows_count || 0);
-  const totalCommitted = matchesCount + noShows;
-  const commitment = totalCommitted > 0 ? Math.max(0, Math.round((matchesCount / totalCommitted) * 100)) : 100;
+  async function blockPlayer() {
+    const sb = getSupabase();
+    if (!sb) return;
+    await sb.from("user_blocks").insert({
+      blocker_id: currentUserId,
+      blocked_id: player.id,
+    });
+    await sb.from("user_follows").delete().eq("follower_id", currentUserId).eq("following_id", player.id);
+    onNotify(isAr ? "تم حظر اللاعب بنجاح" : "Player blocked");
+    onClose();
+  }
 
   return (
     <div
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 95,
-        background: "rgba(0,0,0,0.78)",
-        backdropFilter: "blur(4px)",
+        zIndex: 9999,
+        background: "rgba(0,0,0,0.82)",
+        backdropFilter: "blur(8px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -120,108 +94,164 @@ export default function PlayerProfileModal({
     >
       <div
         className="jk-card"
-        style={{ width: "100%", maxWidth: "400px", borderColor: "var(--accent)", textAlign: "center" }}
+        style={{
+          width: "100%",
+          maxWidth: "400px",
+          marginBottom: 0,
+          position: "relative",
+          borderColor: "var(--accent)",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-          <span className="jk-badge">{isAr ? "بطاقة اللاعب" : "Player Card"}</span>
-          <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={onClose}>
-            <X size={15} />
-          </button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+          <span className="jk-badge">
+            <Shield size={12} /> {isAr ? "بطاقة اللاعب" : "Player Card"}
+          </span>
+
+          <div style={{ display: "flex", gap: "6px", position: "relative" }}>
+            {player.id !== currentUserId && !isTargetOwner && (
+              <button
+                type="button"
+                className="jk-btn jk-btn-secondary jk-btn-sm"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-label="More options"
+              >
+                <MoreVertical size={15} />
+              </button>
+            )}
+            <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={onClose}>
+              <X size={15} />
+            </button>
+
+            {menuOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "38px",
+                  insetInlineEnd: 0,
+                  background: "var(--bg-secondary)",
+                  border: "1px solid var(--border-color)",
+                  borderRadius: "12px",
+                  padding: "6px",
+                  minWidth: "165px",
+                  zIndex: 30,
+                  boxShadow: "0 12px 28px rgba(0,0,0,0.6)",
+                }}
+              >
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-warn jk-btn-sm jk-btn-full"
+                  style={{ justifyContent: "flex-start", marginBottom: "6px" }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setReportOpen(true);
+                  }}
+                >
+                  <Flag size={14} /> {isAr ? "إبلاغ عن اللاعب" : "Report Player"}
+                </button>
+                <button
+                  type="button"
+                  className="jk-btn jk-btn-danger jk-btn-sm jk-btn-full"
+                  style={{ justifyContent: "flex-start" }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    blockPlayer();
+                  }}
+                >
+                  <Ban size={14} /> {isAr ? "حظر اللاعب" : "Block Player"}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {loading || !profile ? (
-          <p className="jk-screen-subtitle" style={{ padding: "24px 0" }}>
-            {isAr ? "جاري تحميل بيانات اللاعب..." : "Loading player..."}
-          </p>
-        ) : (
-          <>
-            {profile.avatar_url ? (
-              <img
-                src={profile.avatar_url}
-                alt={profile.display_name}
-                className="jk-initials-avatar"
-                style={{ width: "74px", height: "74px", minWidth: "74px", margin: "0 auto 10px" }}
-              />
-            ) : (
-              <div
-                className="jk-initials-avatar"
-                style={{ width: "74px", height: "74px", minWidth: "74px", fontSize: "30px", margin: "0 auto 10px" }}
-              >
-                {(profile.display_name || "P").charAt(0).toUpperCase()}
-              </div>
-            )}
-
-            <h3 style={{ margin: "0 0 6px", fontSize: "19px", fontWeight: 900 }}>
-              {profile.display_name} {motmCount > 0 ? "👑" : ""}
-            </h3>
-
-            <div style={{ display: "flex", justifyContent: "center", gap: "6px", flexWrap: "wrap", marginBottom: "10px" }}>
-              <span className="jk-badge">
-                <Shield size={12} /> {profile.position || (isAr ? "جوكر" : "All-Rounder")}
-              </span>
-              {motmCount > 0 && (
-                <span className="jk-badge warn">
-                  👑 {isAr ? "نجم المباريات" : "MOTM Star"}
-                </span>
-              )}
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(3, 1fr)",
-                gap: "8px",
-                margin: "12px 0 16px",
-              }}
+        <div style={{ textAlign: "center", padding: "8px 0 14px" }}>
+          {player.avatar_url ? (
+            <img
+              src={player.avatar_url}
+              alt={player.display_name}
+              className="jk-initials-avatar"
+              style={{ width: "76px", height: "76px", margin: "0 auto 10px", objectFit: "cover" }}
+            />
+          ) : (
+            <span
+              className="jk-initials-avatar"
+              style={{ width: "76px", height: "76px", fontSize: "30px", margin: "0 auto 10px" }}
             >
-              <div className="jk-card" style={{ marginBottom: 0, padding: "10px 6px", background: "var(--bg-primary)" }}>
-                <div style={{ fontSize: "18px", fontWeight: 900, color: "var(--accent-bright)" }}>{matchesCount}</div>
-                <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                  {isAr ? "مباريات" : "Matches"}
-                </div>
-              </div>
-              <div className="jk-card" style={{ marginBottom: 0, padding: "10px 6px", background: "var(--bg-primary)" }}>
-                <div style={{ fontSize: "18px", fontWeight: 900, color: "#fbbf24" }}>
-                  <Trophy size={14} style={{ verticalAlign: "middle" }} /> {motmCount}
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                  {isAr ? "رجل المباراة" : "MOTM"}
-                </div>
-              </div>
-              <div className="jk-card" style={{ marginBottom: 0, padding: "10px 6px", background: "var(--bg-primary)" }}>
-                <div style={{ fontSize: "18px", fontWeight: 900, color: commitment >= 80 ? "#34d399" : "#ef4444" }}>
-                  {commitment}%
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                  {isAr ? "الالتزام" : "Commit"}
-                </div>
-              </div>
-            </div>
+              {(player.display_name || "P").charAt(0).toUpperCase()}
+            </span>
+          )}
 
-            {userId !== currentUserId && (
-              <div style={{ display: "flex", gap: "8px" }}>
-                <button
-                  type="button"
-                  className={`jk-btn ${friendRow ? "jk-btn-secondary" : "jk-btn-primary"}`}
-                  style={{ flex: 1 }}
-                  onClick={toggleFriend}
-                >
-                  {friendRow ? <Check size={16} /> : <UserPlus size={16} />}
-                  {friendRow ? (isAr ? "صديق ✓" : "Friend ✓") : isAr ? "إضافة صديق" : "Add Friend"}
-                </button>
-                <button
-                  type="button"
-                  className="jk-btn jk-btn-secondary"
-                  style={friendRow?.is_favorite ? { borderColor: "#fbbf24", color: "#fbbf24" } : undefined}
-                  onClick={toggleFav}
-                  title={isAr ? "تعيين كمفضل" : "Favorite"}
-                >
-                  <Star size={17} fill={friendRow?.is_favorite ? "#fbbf24" : "none"} />
-                </button>
-              </div>
+          <h3 style={{ margin: "0 0 6px", fontSize: "19px", fontWeight: 900 }}>
+            {player.display_name}
+          </h3>
+
+          <div style={{ display: "flex", justifyContent: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
+            <span className="jk-badge">{posLabel}</span>
+            {player.player_code && (
+              <button
+                type="button"
+                className="jk-badge"
+                style={{ cursor: "pointer", border: "1px solid rgba(251,191,36,0.45)", color: "#fde68a" }}
+                onClick={() => {
+                  navigator.clipboard?.writeText(player.player_code);
+                  onNotify(isAr ? `تم نسخ الـ ID: ${player.player_code}` : `Copied ID: ${player.player_code}`);
+                }}
+              >
+                <Copy size={11} /> ID: {player.player_code}
+              </button>
             )}
-          </>
+          </div>
+
+          {player.phone_visible && player.phone && (
+            <div style={{ fontSize: "13px", color: "var(--accent-bright)", fontWeight: 700 }}>
+              <Phone size={13} style={{ verticalAlign: "middle" }} /> {player.phone}
+            </div>
+          )}
+        </div>
+
+        {reportOpen && (
+          <form
+            onSubmit={submitReport}
+            style={{
+              padding: "12px",
+              borderRadius: "12px",
+              background: "var(--bg-primary)",
+              border: "1px solid var(--border-color)",
+              marginTop: "8px",
+            }}
+          >
+            <div className="jk-field">
+              <label className="jk-label">{isAr ? "سبب البلاغ" : "Report Reason"}</label>
+              <select className="jk-select" value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
+                <option value="سلوك غير رياضي">سلوك غير رياضي</option>
+                <option value="عدم الحضور بدون اعتذار">عدم الحضور بدون اعتذار</option>
+                <option value="ألفاظ غير لائقة">ألفاظ غير لائقة</option>
+                <option value="حساب وهمي أو مزعج">حساب وهمي أو مزعج</option>
+              </select>
+            </div>
+            <div className="jk-field">
+              <textarea
+                className="jk-input"
+                rows={2}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder={isAr ? "تفاصيل إضافية (اختياري)..." : "Details..."}
+              />
+            </div>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button type="submit" className="jk-btn jk-btn-warn jk-btn-sm" style={{ flex: 1 }} disabled={submitting}>
+                {isAr ? "إرسال البلاغ" : "Submit"}
+              </button>
+              <button
+                type="button"
+                className="jk-btn jk-btn-secondary jk-btn-sm"
+                onClick={() => setReportOpen(false)}
+              >
+                {isAr ? "إلغاء" : "Cancel"}
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </div>
