@@ -31,6 +31,7 @@ import {
   Users,
 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
+import { subscribeToExternalNotifications, requestAppNotificationPermission } from "@/lib/nativeNotifications";
 import AuthScreen from "./AuthScreen";
 import CenterFeedback from "./CenterFeedback";
 import FriendsScreen from "./FriendsScreen";
@@ -72,7 +73,7 @@ export default function JokrKoraApp() {
   const [booting, setBooting] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
-  const [appVer, setAppVer] = useState("1.4.0");
+  const [appVer, setAppVer] = useState("1.5.0");
 
   const [screen, setScreen] = useState<
     "home" | "friends" | "create" | "match_details" | "notifications" | "profile" | "owner" | "version"
@@ -841,12 +842,7 @@ export default function JokrKoraApp() {
               <button type="button" className="jk-btn jk-btn-primary jk-btn-sm" onClick={() => navigateTo("create")}>
                 + {isAr ? "حجز جديد" : "New Match"}
           </button>
-          <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setFriendsModalOpen(true)}>
-            👥 {isAr ? "الأصدقاء" : "Friends"}
-          </button>
-          <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setNotifModalOpen(true)}>
-            🔔
-              </button>
+          
             </div>
 
             {matches.length === 0 ? (

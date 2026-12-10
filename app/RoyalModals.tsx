@@ -428,6 +428,7 @@ export function NotificationsBulkModal({
   const [items, setItems] = useState<any[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectMode, setSelectMode] = useState(false);
+  const [notifCategory, setNotifCategory] = useState<"system" | "follows" | "friends">("system");
   const [loading, setLoading] = useState(false);
 
   async function loadNotifs() {
@@ -533,6 +534,19 @@ export function NotificationsBulkModal({
           </div>
         </div>
 
+        {/* تبويبات الإشعارات الثلاثة: التحديثات | المتابعة | الأصدقاء */}
+        <div className="jk-tabs" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginBottom: "10px" }}>
+          <button type="button" className={`jk-tab ${notifCategory === "system" ? "active" : ""}`} onClick={() => setNotifCategory("system")}>
+            {isAr ? "التحديثات" : "Updates"}
+          </button>
+          <button type="button" className={`jk-tab ${notifCategory === "follows" ? "active" : ""}`} onClick={() => setNotifCategory("follows")}>
+            {isAr ? "المتابعة" : "Follows"}
+          </button>
+          <button type="button" className={`jk-tab ${notifCategory === "friends" ? "active" : ""}`} onClick={() => setNotifCategory("friends")}>
+            {isAr ? "الأصدقاء" : "Friends"}
+          </button>
+        </div>
+
         {items.length > 0 && (
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "10px" }}>
             {selectMode && (
@@ -564,7 +578,10 @@ export function NotificationsBulkModal({
             {isAr ? "لا توجد إشعارات حاليًا." : "No notifications yet."}
           </p>
         ) : (
-          items.map((n) => {
+          items.filter((n) => {
+            const cat = n.category || (String(n.title_ar || "").includes("متابعة") ? "follows" : String(n.title_ar || "").includes("صديق") || String(n.title_ar || "").includes("أصدقاء") || String(n.title_ar || "").includes("دعوة") ? "friends" : "system");
+            return cat === notifCategory;
+          }).map((n) => {
             const checked = selectedIds.includes(n.id);
             return (
               <div
