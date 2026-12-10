@@ -52,6 +52,56 @@ export default function FriendsScreen({
     loadSocial();
   }, [currentUserId]);
 
+  useEffect(() => {
+    if (tab !== "search") return;
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      setHasSearched(false);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const sb = getSupabase();
+      if (!sb) return;
+      setSearching(true);
+      setHasSearched(true);
+      const { data, error } = await sb.rpc("search_players_strict", { p_query: q });
+      setSearching(false);
+      if (!error && data?.ok) {
+        setSearchResults(data.players || []);
+      } else {
+        setSearchResults([]);
+      }
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [searchQuery, tab]);
+
+
+  useEffect(() => {
+    if (tab !== "search") return;
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      setHasSearched(false);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const sb = getSupabase();
+      if (!sb) return;
+      setSearching(true);
+      setHasSearched(true);
+      const { data, error } = await sb.rpc("search_players_strict", { p_query: q });
+      setSearching(false);
+      if (!error && data?.ok) {
+        setSearchResults(data.players || []);
+      } else {
+        setSearchResults([]);
+      }
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [searchQuery, tab]);
+
+
   const followingIds = new Set(followingRows.map((r) => r.following_id));
   const followerIds = new Set(followerRows.map((r) => r.follower_id));
 
@@ -372,7 +422,7 @@ export default function FriendsScreen({
               className="jk-input"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? "اكتب الاسم الكامل أو الـ ID (مثل 100)..." : "Exact Name or ID (101)..."}
+              placeholder={isAr ? "اكتب الاسم الكامل أو الـ ID (مثل 48291)..." : "Exact Name or ID (48291)..."}
             />
             <button type="submit" className="jk-btn jk-btn-primary" disabled={searching}>
               <Search size={16} />

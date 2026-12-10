@@ -351,12 +351,23 @@ export default function JokrKoraApp() {
     };
     if (customToken.trim()) payload.invite_token = customToken.trim();
 
-    const { data, error } = await sb.from("matches").insert(payload).select("id").single();
-    if (error) {
-      showToast(error.message, "error");
+    const { data: rpcRes, error } = await sb.rpc("create_match_safe", {
+      p_title: payload.title,
+      p_venue_name: payload.venue_name,
+      p_starts_at: payload.starts_at,
+      p_day_of_week: payload.day_of_week,
+      p_is_recurring: payload.is_recurring,
+      p_total_cost: payload.total_cost,
+      p_home_team_size: payload.home_team_size,
+      p_away_team_size: payload.away_team_size,
+      p_invite_token: payload.invite_token || null,
+    });
+    if (error || !rpcRes?.ok) {
+      showToast(rpcRes?.error || error?.message || "تعذر إنشاء الحجز", "error");
       return;
     }
-    showToast(isAr ? "تم إنشاء الحجز!" : "Match created!");
+    const data = { id: rpcRes.id };
+    showToast(isAr ? "تم إنشاء الحجز بنجاح! ⚽" : "Match created!");
     setCustomToken("");
     await loadUserWorkspace(user);
     if (data?.id) {
@@ -1095,13 +1106,13 @@ export default function JokrKoraApp() {
               {(() => {
                 const filteredNotifs = notifications.filter((n) => {
                   const t = String(n.title_ar || "");
+                  const rawCat = String(n.category || "").toLowerCase();
                   const cat =
-                    n.category ||
-                    (t.includes("متابعة جديدة")
+                    rawCat === "follows" || t.includes("متابعة جديدة")
                       ? "follows"
-                      : t.includes("أصدقاء") || t.includes("صديق") || t.includes("دعوة")
+                      : rawCat === "friends" || t.includes("أصدقاء") || t.includes("صديق") || t.includes("دعوة")
                       ? "friends"
-                      : "system");
+                      : "system";
                   return cat === notifTab;
                 });
 

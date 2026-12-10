@@ -28,7 +28,7 @@ interface OwnerConsoleScreenProps {
 }
 
 function suggestNextVersion(latestVer?: string): string {
-  const clean = String(latestVer || "1.5.4").replace(/^v/i, "").trim();
+  const clean = String(latestVer || "1.5.6").replace(/^v/i, "").trim();
   const parts = clean.split(".").map((n) => parseInt(n, 10) || 0);
   while (parts.length < 3) parts.push(0);
   parts[2] += 1;
@@ -47,8 +47,8 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
   const [hours, setHours] = useState("24");
   const [selectedUser, setSelectedUser] = useState<any>(null);
 
-  const [newVersion, setNewVersion] = useState("1.5.5");
-  const [minVersion, setMinVersion] = useState("1.5.4");
+  const [newVersion, setNewVersion] = useState("1.5.6");
+  const [minVersion, setMinVersion] = useState("1.5.6");
   const [apkUrl, setApkUrl] = useState(
     "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"
   );
@@ -81,7 +81,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
       setReleases(relRes.data);
       const latest = relRes.data[0];
       if (latest?.version) {
-        const base = latest.version > "1.5.4" ? latest.version : "1.5.4";
+        const base = latest.version > "1.5.6" ? latest.version : "1.5.6";
         setNewVersion(suggestNextVersion(base));
         setMinVersion(base);
       }
@@ -148,7 +148,7 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
     if (!sb) return;
     setPublishing(true);
     const cleanVer = newVersion.replace(/^v/i, "").trim();
-    const cleanMin = minVersion.replace(/^v/i, "").trim() || "1.5.4";
+    const cleanMin = minVersion.replace(/^v/i, "").trim() || "1.5.6";
     const cleanUrl = apkUrl.trim().startsWith("/")
       ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${apkUrl.trim()}`
       : apkUrl.trim();
