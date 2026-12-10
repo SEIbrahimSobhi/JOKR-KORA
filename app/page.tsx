@@ -563,30 +563,10 @@ export default function JokrKoraApp() {
     window.history.pushState({ jkRoot: true }, "");
 
     const handleBackStep = () => {
-      if (typeof setFriendsModalOpen === "function" && friendsModalOpen) {
-        setFriendsModalOpen(false);
-        return true;
-      }
-      if (typeof setNotifModalOpen === "function" && notifModalOpen) {
-        setNotifModalOpen(false);
-        return true;
-      }
-      if (typeof setSelectedMatchId === "function" && selectedMatchId) {
-        setSelectedMatchId(null);
-        return true;
-      }
-      if (typeof setViewingPlayerId === "function" && viewingPlayerId) {
-        setViewingPlayerId(null);
-        return true;
-      }
-      if (typeof setCreateOpen === "function" && createOpen) {
-        setCreateOpen(false);
-        return true;
-      }
-      if (typeof setActiveTab === "function" && typeof activeTab === "string" && activeTab !== "home") {
-        setActiveTab("home");
-        return true;
-      }
+      if (friendsModalOpen) { setFriendsModalOpen(false); return true; }
+      if (notifModalOpen) { setNotifModalOpen(false); return true; }
+      if (activeMatchId) { setActiveMatchId(null); return true; }
+      if (inspectPlayerId) { setInspectPlayerId(null); return true; }
       return false;
     };
 
