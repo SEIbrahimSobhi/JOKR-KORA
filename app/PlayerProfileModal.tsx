@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Ban, CheckCircle2, Copy, Flag, MoreVertical, Phone, Shield, Unlock, X } from "lucide-react";
+import { Ban, CheckCircle2, Copy, Flag, ImagePlus, MessageCircle, MoreVertical, Phone, Shield, Unlock, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
 interface PlayerProfileModalProps {
@@ -12,6 +12,7 @@ interface PlayerProfileModalProps {
   onClose: () => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
   onBlockChange?: (targetId: string, blocked: boolean) => void;
+  onOpenDirectChat?: (targetUser: any) => void;
 }
 
 const REPORT_REASONS = [
@@ -29,14 +30,16 @@ export default function PlayerProfileModal({
   onClose,
   onNotify,
   onBlockChange,
+  onOpenDirectChat,
 }: PlayerProfileModalProps) {
   const [player, setPlayer] = useState<any>(null);
-  const [ownerStats, setOwnerStats] = useState({ matches: 0, friends: 0, commitment: 100 });
+  const [ownerStats, setOwnerStats] = useState({ matches: 0, friends: 0 });
   const [isBlocked, setIsBlocked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState(REPORT_REASONS[0]);
   const [reportDetails, setReportDetails] = useState("");
+  const [screenshotData, setScreenshotData] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -62,16 +65,15 @@ export default function PlayerProfileModal({
 
     if (isOwner) {
       Promise.all([
-        sb.from("participants").select("id", { count: "exact", head: true }).eq("user_id", userId),
+        sb.from("participants").select("id, matches!inner(status)").eq("user_id", userId).neq("matches.status", "cancelled"),
         sb.from("user_follows").select("following_id").eq("follower_id", userId),
         sb.from("user_follows").select("follower_id").eq("following_id", userId),
       ]).then(([mRes, f1, f2]) => {
         const followingSet = new Set((f1.data || []).map((r: any) => r.following_id));
         const mutualCount = (f2.data || []).filter((r: any) => followingSet.has(r.follower_id)).length;
         setOwnerStats({
-          matches: mRes.count || 0,
+          matches: (mRes.data || []).length,
           friends: mutualCount,
-          commitment: 100,
         });
       });
     }
@@ -81,6 +83,16 @@ export default function PlayerProfileModal({
 
   const isTargetOwner = player.role === "owner" || player.is_owner === true;
   const posLabel = isTargetOwner ? "جوكر (شامل)" : player.position || "عشوائي";
+
+  function handleScreenshotFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setScreenshotData(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }
 
   async function submitReport(e: React.FormEvent) {
     e.preventDefault();
@@ -92,6 +104,7 @@ export default function PlayerProfileModal({
       reported_user_id: player.id,
       reason: reportReason,
       details: reportDetails.trim() || `بلاغ ضد اللاعب ${player.display_name} (ID: ${player.player_code || "-"})`,
+      screenshot_url: screenshotData || null,
       status: "open",
     });
     setSubmitting(false);
@@ -149,6 +162,8 @@ export default function PlayerProfileModal({
           marginBottom: 0,
           position: "relative",
           borderColor: "var(--accent)",
+          maxHeight: "90vh",
+          overflowY: "auto",
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -251,6 +266,20 @@ export default function PlayerProfileModal({
             )}
           </div>
 
+          {player.id !== currentUserId && onOpenDirectChat && (
+            <button
+              type="button"
+              className="jk-btn jk-btn-primary jk-btn-sm"
+              style={{ marginBottom: "10px" }}
+              onClick={() => {
+                onClose();
+                onOpenDirectChat(player);
+              }}
+            >
+              <MessageCircle size={14} /> {isAr ? "إرسال رسالة خاصة" : "Private Message"}
+            </button>
+          )}
+
           {isOwner && !isTargetOwner && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", marginTop: "10px" }}>
               <div style={{ padding: "8px 4px", borderRadius: "10px", background: "var(--bg-primary)", border: "1px solid var(--border-color)" }}>
@@ -326,8 +355,20 @@ export default function PlayerProfileModal({
                 rows={2}
                 value={reportDetails}
                 onChange={(e) => setReportDetails(e.target.value)}
-                placeholder={isAr ? "تفاصيل إضافية (اختياري)..." : "Details..."}
+                placeholder={isAr ? "اشرح ما حدث بالتفصيل..." : "Details..."}
               />
+            </div>
+            <div className="jk-field">
+              <label
+                className="jk-btn jk-btn-secondary jk-btn-sm jk-btn-full"
+                style={{ cursor: "pointer", justifyContent: "center" }}
+              >
+                <ImagePlus size={14} />
+                {screenshotData
+                  ? isAr ? "تم إرفاق اسكرين شوت ✅" : "Screenshot attached"
+                  : isAr ? "إرفاق صورة / اسكرين شوت (اختياري)" : "Attach Screenshot"}
+                <input type="file" accept="image/*" hidden onChange={handleScreenshotFile} />
+              </label>
             </div>
             <div style={{ display: "flex", gap: "8px" }}>
               <button type="submit" className="jk-btn jk-btn-warn jk-btn-sm" style={{ flex: 1 }} disabled={submitting}>

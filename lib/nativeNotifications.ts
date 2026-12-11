@@ -1,87 +1,125 @@
 "use client";
 
-import { getSupabase } from "./supabase";
+import { getSupabase } from "@/lib/supabase";
 
-export async function requestAppNotificationPermission(): Promise<boolean> {
+const PUSHED_KEY = "jk_pushed_notif_ids_v1";
+
+function getPushedSet(): Set<string> {
   try {
-    const cap = (window as any).Capacitor;
-    if (cap?.isNativePlatform?.()) {
-      const { LocalNotifications } = await import("@capacitor/local-notifications");
-      const perm = await LocalNotifications.requestPermissions();
-      return perm.display === "granted";
-    }
-    if (typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "granted") return true;
-      const res = await Notification.requestPermission();
-      return res === "granted";
-    }
-  } catch {}
-  return false;
+    const raw = localStorage.getItem(PUSHED_KEY);
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
 }
 
-export async function fireSystemNotification(title: string, body: string) {
+function savePushedSet(set: Set<string>) {
   try {
-    const cap = (window as any).Capacitor;
-    if (cap?.isNativePlatform?.()) {
-      const { LocalNotifications } = await import("@capacitor/local-notifications");
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: Math.floor(Date.now() % 2147483647),
-            title,
-            body,
-            schedule: { at: new Date(Date.now() + 150) },
-            smallIcon: "ic_launcher_fg",
-            iconColor: "#10B981",
-          },
-        ],
-      });
+    const arr = Array.from(set).slice(-150);
+    localStorage.setItem(PUSHED_KEY, JSON.stringify(arr));
+  } catch {}
+}
+
+export async function requestNativeNotificationPermission() {
+  try {
+    const bridge = (window as any)?.JokrNativeNotify;
+    if (bridge?.requestPermission) {
+      bridge.requestPermission();
+    }
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      await Notification.requestPermission();
+    }
+  } catch {}
+}
+
+export function triggerTopSystemNotification(id: string, title: string, body: string) {
+  if (!id) return;
+  const pushed = getPushedSet();
+  if (pushed.has(id)) return;
+  pushed.add(id);
+  savePushedSet(pushed);
+
+  try {
+    const bridge = (window as any)?.JokrNativeNotify;
+    if (bridge?.show) {
+      bridge.show(title || "JOKR KORA ⚽", body || "", id);
       return;
     }
-    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-      new Notification(title, { body, icon: "/icon-512.svg" });
+  } catch {}
+
+  try {
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      new Notification(title || "JOKR KORA ⚽", { body: body || "" });
     }
   } catch {}
 }
 
-export function subscribeToExternalNotifications(userId: string) {
+export function startGlobalNotificationWatcher(userId: string, onNewNotification?: () => void) {
   const sb = getSupabase();
   if (!sb || !userId) return () => {};
 
-  requestAppNotificationPermission();
+  requestNativeNotificationPermission();
 
+  async function syncUnread(isInitial = false) {
+    try {
+      const { data } = await sb!
+        .from("notifications")
+        .select("id, title_ar, body_ar, is_read, created_at")
+        .eq("user_id", userId)
+        .eq("is_read", false)
+        .order("created_at", { ascending: false })
+        .limit(10);
+
+      if (!data) return;
+      if (isInitial) {
+        const pushed = getPushedSet();
+        data.forEach((n: any) => pushed.add(String(n.id)));
+        savePushedSet(pushed);
+        return;
+      }
+
+      for (const n of data) {
+        triggerTopSystemNotification(String(n.id), n.title_ar || "JOKR KORA ⚽", n.body_ar || "");
+      }
+      if (data.length > 0) onNewNotification?.();
+    } catch {}
+  }
+
+  syncUnread(true);
+
+  const channelName = `user_notifs_top_${userId}_${Date.now()}`;
   const channel = sb
-    .channel(`external_os_notifs_${userId}`)
+    .channel(channelName)
     .on(
       "postgres_changes",
       { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
       (payload: any) => {
-        const row = payload?.new;
-        if (!row) return;
-        fireSystemNotification(row.title_ar || "JOKR-KORA ⚽", row.body_ar || "لديك إشعار جديد");
+        const n = payload?.new;
+        if (n) {
+          triggerTopSystemNotification(String(n.id), n.title_ar || "JOKR KORA ⚽", n.body_ar || "");
+          onNewNotification?.();
+        }
       }
     )
     .on(
       "postgres_changes",
-      { event: "INSERT", schema: "public", table: "match_messages" },
-      async (payload: any) => {
-        const msg = payload?.new;
-        if (!msg || msg.sender_id === userId) return;
-        if (typeof window !== "undefined" && localStorage.getItem(`jk-mute-chat-${msg.match_id}`) === "1") return;
-        const { data: part } = await sb
-          .from("participants")
-          .select("id")
-          .eq("match_id", msg.match_id)
-          .eq("user_id", userId)
-          .maybeSingle();
-        if (part) {
-          fireSystemNotification("رسالة جديدة في شات الحجز 💬", String(msg.content || "").slice(0, 90));
+      { event: "INSERT", schema: "public", table: "direct_messages", filter: `receiver_id=eq.${userId}` },
+      (payload: any) => {
+        const dm = payload?.new;
+        if (dm) {
+          triggerTopSystemNotification(`dm_${dm.id}`, "رسالة خاصة جديدة 💬", dm.content || "لديك رسالة جديدة");
+          onNewNotification?.();
         }
       }
     )
     .subscribe();
 
+  const timer = setInterval(() => syncUnread(false), 12000);
+
   return () => {
-    sb.removeChannel(channel);
+    clearInterval(timer);
+    try {
+      sb.removeChannel(channel);
+    } catch {}
   };
 }

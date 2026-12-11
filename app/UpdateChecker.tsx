@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { Download, RefreshCw, Sparkles, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
-export const CURRENT_APP_VERSION = "1.5.7";
-export const CURRENT_APP_BUILD = "34";
+export const CURRENT_APP_VERSION = "1.5.8";
+export const CURRENT_APP_BUILD = "35";
+export const LATEST_APK_URL = "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
 
 export function isNewerVersion(remote: string, local: string): boolean {
   const r = String(remote || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
@@ -102,11 +103,8 @@ export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
 
   if (!release || (dismissed && !release.force_update)) return null;
 
-  const rawUrl = release.download_url || release.apk_url;
-  const downloadUrl =
-    rawUrl && rawUrl.startsWith("http")
-      ? rawUrl
-      : "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
+  const rawUrl = String(release.download_url || release.apk_url || "").replace("app-release.apk", "app-debug.apk");
+  const downloadUrl = rawUrl.startsWith("http") ? rawUrl : LATEST_APK_URL;
 
   return (
     <div

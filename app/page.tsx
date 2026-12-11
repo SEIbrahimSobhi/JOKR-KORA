@@ -16,7 +16,9 @@ import MatchDetailsScreen from "./MatchDetailsScreen";
 import OwnerConsoleScreen from "./OwnerConsoleScreen";
 import PlayerProfileModal from "./PlayerProfileModal";
 import AppVersionScreen from "./AppVersionScreen";
-import UpdateChecker, { CURRENT_APP_VERSION, getRealInstalledVersion } from "./UpdateChecker";
+import { startGlobalNotificationWatcher } from "@/lib/nativeNotifications";
+import UpdateChecker, { CURRENT_APP_VERSION, getRealInstalledVersion, LATEST_APK_URL } from "./UpdateChecker";
+
 
 const CapApp = registerPlugin<any>("App");
 
@@ -111,13 +113,13 @@ export default function JokrKoraApp() {
   const [guestInviteMatch, setGuestInviteMatch] = useState<any>(null);
   const [legalOpen, setLegalOpen] = useState(false);
   const [latestApkUrl, setLatestApkUrl] = useState(
-    "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-release.apk"
+    "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"
   );
 
   const [matches, setMatches] = useState<any[]>([]);
   const [venues, setVenues] = useState<string[]>(["ملعب أبو قلب", "ملعب الجديد"]);
   const [notifications, setNotifications] = useState<any[]>([]);
-  const [notifTab, setNotifTab] = useState<"system" | "follows" | "friends">("system");
+  const [notifTab, setNotifTab] = useState<"matches" | "social" | "system">("matches");
   const [myStats, setMyStats] = useState({ matches: 0, motm: 0, commitment: 100 });
   const [inviteInput, setInviteInput] = useState("");
   const [toastMsg, setToastMsg] = useState("");
@@ -296,7 +298,7 @@ export default function JokrKoraApp() {
         const { error } = await sb.from("profiles").update({ avatar_url: dataUrl }).eq("id", user.id);
         if (!error) {
           showToast(isAr ? "تم تحديث صورتك" : "Photo updated");
-          loadUserWorkspace(user);
+          loadUserWorkspace(user); startGlobalNotificationWatcher(user.id, () => loadUserWorkspace(user));
         } else {
           showToast(error.message, "error");
         }
@@ -774,7 +776,7 @@ export default function JokrKoraApp() {
     <ErrorBoundary>
       <main className={theme === "light" ? "jk-app light" : "jk-app"} dir={isAr ? "rtl" : "ltr"}>
         <header className="jk-appbar">
-          <div className="jk-brand" onClick={() => navigateTo("home")} style={{ cursor: "pointer", minWidth: 0 }}>
+          <div className="jk-brand" onClick={() => { if (user) loadUserWorkspace(user); navigateTo("home"); }} style={{ cursor: "pointer", minWidth: 0 }}>
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "3px", flexShrink: 0 }}>
               <div className="jk-brand-icon">
                 <Trophy size={21} />
@@ -832,7 +834,7 @@ export default function JokrKoraApp() {
             <button
               type="button"
               className={`jk-side-btn ${screen === "home" || screen === "match_details" ? "active" : ""}`}
-              onClick={() => navigateTo("home")}
+              onClick={() => { if (user) loadUserWorkspace(user); navigateTo("home"); }}
             >
               <Home size={18} /> <span>{isAr ? "الرئيسية" : "Home"}</span>
             </button>
@@ -1059,96 +1061,121 @@ export default function JokrKoraApp() {
 
           {/* ═══ NOTIFICATIONS ═══ */}
           {screen === "notifications" && (
-            <div className="jk-screen">
-              <div className="jk-screen-header">
-                <h2 className="jk-screen-title">{isAr ? "الإشعارات" : "Notifications"}</h2>
-                <div style={{ display: "flex", gap: "6px" }}>
-                  {unreadCount > 0 && (
-                    <button
-                      type="button"
-                      className="jk-btn jk-btn-secondary jk-btn-sm"
-                      onClick={async () => {
-                        await getSupabase()?.from("notifications").update({ is_read: true }).eq("user_id", user.id);
-                        setNotifications(notifications.map((n) => ({ ...n, is_read: true })));
-                      }}
-                    >
-                      {isAr ? "قراءة الكل" : "Mark read"}
-                    </button>
-                  )}
-                  {notifications.length > 0 && (
-                    <button
-                      type="button"
-                      className="jk-btn jk-btn-danger jk-btn-sm"
-                      onClick={async () => {
-                        await getSupabase()?.from("notifications").delete().eq("user_id", user.id);
-                        setNotifications([]);
-                        showToast(isAr ? "تم مسح الإشعارات" : "Cleared");
-                      }}
-                    >
-                      {isAr ? "مسح" : "Clear"}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="jk-tabs" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
-                <button
-                  type="button"
-                  className={`jk-tab ${notifTab === "system" ? "active" : ""}`}
-                  onClick={() => setNotifTab("system")}
-                >
-                  {isAr ? "التحديثات" : "Updates"}
+          <section>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+              <h2 className="jk-screen-title" style={{ margin: 0 }}>{isAr ? "الإشعارات" : "Notifications"}</h2>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={async () => {
+    const sb = getSupabase();
+    if (!sb || !user) return;
+    await sb.from("notifications").update({ is_read: true }).eq("user_id", user.id).eq("is_read", false);
+    setNotifications((prev: any[]) => prev.map((item) => ({ ...item, is_read: true })));
+  }}>
+                  {isAr ? "قراءة الكل" : "Read All"}
                 </button>
-                <button
-                  type="button"
-                  className={`jk-tab ${notifTab === "follows" ? "active" : ""}`}
-                  onClick={() => setNotifTab("follows")}
-                >
-                  {isAr ? "المتابعة" : "Follows"}
-                </button>
-                <button
-                  type="button"
-                  className={`jk-tab ${notifTab === "friends" ? "active" : ""}`}
-                  onClick={() => setNotifTab("friends")}
-                >
-                  {isAr ? "الأصدقاء" : "Friends"}
+                <button type="button" className="jk-btn jk-btn-danger jk-btn-sm" onClick={async () => {
+    const sb = getSupabase();
+    if (!sb || !user) return;
+    await sb.from("notifications").delete().eq("user_id", user.id);
+    setNotifications([]);
+  }}>
+                  {isAr ? "مسح الكل" : "Clear All"}
                 </button>
               </div>
-
-              {(() => {
-                const filteredNotifs = notifications.filter((n) => {
-                  const t = String(n.title_ar || "");
-                  const rawCat = String(n.category || "").toLowerCase();
-                  const cat =
-                    rawCat === "follows" || t.includes("متابعة")
-                      ? "follows"
-                      : rawCat === "friends" || t.includes("أصدقاء") || t.includes("صديق") || t.includes("دعوة") || t.includes("إضافتك")
-                      ? "friends"
-                      : "system";
-                  return cat === notifTab;
-                });
-
-                if (filteredNotifs.length === 0) {
-                  return (
-                    <div className="jk-card" style={{ textAlign: "center", padding: "28px" }}>
-                      <p className="jk-screen-subtitle">{isAr ? "لا توجد إشعارات في هذا القسم" : "No notifications here"}</p>
-                    </div>
-                  );
-                }
-
-                return filteredNotifs.map((n) => (
-                  <div key={n.id} className="jk-card" style={{ borderColor: n.is_read ? "var(--border-color)" : "var(--accent)" }}>
-                    <div style={{ fontWeight: 800, fontSize: "14px", color: "var(--accent-bright)" }}>
-                      {isAr ? n.title_ar : n.title_en}
-                    </div>
-                    <p style={{ margin: "6px 0 0", fontSize: "13px", color: "var(--text-secondary)" }}>
-                      {isAr ? n.body_ar : n.body_en}
-                    </p>
-                  </div>
-                ));
-              })()}
             </div>
-          )}
+
+            <div className="jk-tabs" style={{ marginBottom: "14px" }}>
+              <button
+                type="button"
+                className={`jk-tab ${notifTab === "matches" ? "active" : ""}`}
+                onClick={() => setNotifTab("matches")}
+              >
+                {isAr ? "المباريات" : "Matches"}
+              </button>
+              <button
+                type="button"
+                className={`jk-tab ${notifTab === "social" ? "active" : ""}`}
+                onClick={() => setNotifTab("social")}
+              >
+                {isAr ? "المتابعة والأصدقاء" : "Social"}
+              </button>
+              <button
+                type="button"
+                className={`jk-tab ${notifTab === "system" ? "active" : ""}`}
+                onClick={() => setNotifTab("system")}
+              >
+                {isAr ? "التحديثات" : "Updates"}
+              </button>
+            </div>
+
+            {(() => {
+              const seenTitles = new Set<string>();
+              const filtered = notifications.filter((n: any) => {
+                const rawCat = String(n.category || "");
+                const t = `${n.title_ar || ""} ${n.body_ar || ""}`;
+                const bucket =
+                  rawCat === "follows" ||
+                  rawCat === "friends" ||
+                  t.includes("متابعة") ||
+                  t.includes("أصدقاء") ||
+                  t.includes("صديق") ||
+                  t.includes("رسالة خاصة")
+                    ? "social"
+                    : t.includes("تحديث") || t.includes("إنذار") || t.includes("حظر") || (rawCat === "system" && t.includes("v1."))
+                    ? "system"
+                    : "matches";
+
+                if (bucket !== notifTab) return false;
+                if (bucket === "system") {
+                  const key = String(n.title_ar || "");
+                  if (seenTitles.has(key)) return false;
+                  seenTitles.add(key);
+                }
+                return true;
+              });
+
+              if (filtered.length === 0) {
+                return (
+                  <div className="jk-card" style={{ textAlign: "center", color: "var(--text-secondary)" }}>
+                    {isAr ? "لا توجد إشعارات في هذا القسم حاليًا" : "No notifications here"}
+                  </div>
+                );
+              }
+
+              return filtered.map((n: any) => (
+                <div
+                  key={n.id}
+                  className="jk-card"
+                  style={{
+                    borderColor: n.is_read ? "var(--border-color)" : "var(--accent)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 900, fontSize: "14px", marginBottom: "4px" }}>{n.title_ar}</div>
+                    <div style={{ fontSize: "12.5px", color: "var(--text-secondary)" }}>{n.body_ar}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="jk-btn jk-btn-danger jk-btn-sm"
+                    title={isAr ? "حذف الإشعار" : "Delete"}
+                    onClick={async () => {
+                      const sb = getSupabase();
+                      if (!sb) return;
+                      await sb.from("notifications").delete().eq("id", n.id);
+                      setNotifications((prev: any[]) => prev.filter((item) => item.id !== n.id));
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ));
+            })()}
+          </section>
+        )}
 
           {/* ═══ PROFILE ═══ */}
           {screen === "profile" && (
@@ -1250,7 +1277,8 @@ export default function JokrKoraApp() {
                   <div className="jk-field">
                     <label className="jk-label">{isAr ? "المركز المفضل" : "Position"}</label>
                     <select className="jk-select" value={isOwner ? "جوكر (شامل)" : pPos} disabled={isOwner} onChange={(e) => setPPos(e.target.value)}>
-                      <option value="عشوائي">عشوائي (تلقائي في التشكيلة)</option>
+                      {isOwner && <option value="جوكر (شامل)">جوكر (شامل)</option>}
+                    <option value="عشوائي">عشوائي (تلقائي في التشكيلة)</option>
                       <option value="جوكر">جوكر (شامل)</option>
                       <option value="مهاجم">مهاجم</option>
                       <option value="صانع ألعاب">صانع ألعاب</option>
@@ -1389,7 +1417,7 @@ export default function JokrKoraApp() {
         </div>
 
         <nav className="jk-bottom-nav">
-          <button type="button" className={`jk-nav-item ${screen === "home" || screen === "match_details" ? "active" : ""}`} onClick={() => navigateTo("home")}>
+          <button type="button" className={`jk-nav-item ${screen === "home" || screen === "match_details" ? "active" : ""}`} onClick={() => { if (user) loadUserWorkspace(user); navigateTo("home"); }}>
             <Home size={20} /> <span>{isAr ? "الرئيسية" : "Home"}</span>
           </button>
           <button type="button" className={`jk-nav-item ${screen === "friends" ? "active" : ""}`} onClick={() => navigateTo("friends")}>

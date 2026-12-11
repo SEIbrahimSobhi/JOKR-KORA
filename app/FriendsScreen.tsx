@@ -1,3 +1,4 @@
+import DirectChatModal from "./DirectChatModal";
 "use client";
 
 import { useEffect, useState } from "react";
@@ -26,6 +27,25 @@ export default function FriendsScreen({
   const [followingRows, setFollowingRows] = useState<any[]>([]);
   const [followerRows, setFollowerRows] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const liveSearchDebounce = setTimeout(async () => {
+      const sb = getSupabase();
+      if (!sb) return;
+      const { data } = await sb
+        .from("profiles")
+        .select("id, display_name, avatar_url, position, player_code")
+        .neq("id", currentUserId)
+        .or(`display_name.ilike.%${q}%,player_code.ilike.%${q}%`)
+        .limit(20);
+      if (data) setSearchResults(data);
+    }, 220);
+    return () => clearTimeout(liveSearchDebounce);
+  }, [searchQuery, currentUserId]);
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);

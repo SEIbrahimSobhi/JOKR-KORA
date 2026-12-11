@@ -48,8 +48,8 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
   const [hours, setHours] = useState("24");
   const [selectedUser, setSelectedUser] = useState<any>(null);
 
-  const [newVersion, setNewVersion] = useState("1.5.8");
-  const [minVersion, setMinVersion] = useState("1.5.7");
+  const [newVersion, setNewVersion] = useState("1.5.9");
+  const [minVersion, setMinVersion] = useState("1.5.8");
   const [apkUrl, setApkUrl] = useState(
     "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk"
   );
