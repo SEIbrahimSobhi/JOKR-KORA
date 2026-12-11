@@ -34,3 +34,44 @@
   60% { transform: scale(1.04) translateY(-2px); opacity: 1; }
   100% { transform: scale(1) translateY(0); opacity: 1; }
 }
+
+/* ═══ JOKR-KORA v1.5.9: Rock-Solid Fixed Bottom Nav & Animated Chat Reactions ═══ */
+html, body {
+  overscroll-behavior-y: none !important;
+  overflow-x: hidden !important;
+}
+.jk-bottom-nav {
+  position: fixed !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  z-index: 9990 !important;
+  transform: translate3d(0, 0, 0) !important;
+  -webkit-transform: translate3d(0, 0, 0) !important;
+  will-change: transform !important;
+  padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
+}
+@keyframes jkEmojiBounce {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(1.22) rotate(-8deg); }
+  50% { transform: scale(1.1) rotate(6deg); }
+  75% { transform: scale(1.18) rotate(-4deg); }
+}
+.jk-anim-emoji {
+  display: inline-block;
+  animation: jkEmojiBounce 1.4s ease-in-out infinite;
+}
+.jk-chat-wallpaper-default {
+  background-color: #091310;
+  background-image: radial-gradient(rgba(16, 185, 129, 0.08) 1px, transparent 1px),
+    radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+.jk-chat-wallpaper-pitch {
+  background: linear-gradient(180deg, #062117 0%, #0a2e20 50%, #062117 100%);
+}
+.jk-chat-wallpaper-royal {
+  background: linear-gradient(135deg, #0b1120 0%, #172033 50%, #0f172a 100%);
+}

@@ -257,8 +257,7 @@ export default function MatchDetailsScreen({
     let finalParts: any[] = Array.isArray(pRpc.data) ? pRpc.data : [];
     if (pRpc.error) {
       const fallback = await sb
-        .from("participants")
-        .select("*")
+        .from("participants").select("*")
         .eq("match_id", matchId)
         .order("created_at", { ascending: true });
       if (fallback.data) {

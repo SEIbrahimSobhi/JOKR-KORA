@@ -299,11 +299,37 @@ export default function PlayerProfileModal({
             </div>
           )}
 
-          {player.phone_visible && player.phone && (
-            <div style={{ fontSize: "13px", color: "var(--accent-bright)", fontWeight: 700, marginTop: "10px" }}>
-              <Phone size={13} style={{ verticalAlign: "middle" }} /> {player.phone}
-            </div>
-          )}
+          {player.phone_visible && player.phone && (() => {
+            const digits = String(player.phone).replace(/\D/g, "");
+            const waNum = digits.startsWith("0") ? "2" + digits : digits;
+            return (
+              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "8px", marginTop: "10px" }}>
+                <span style={{ fontSize: "13.5px", color: "var(--accent-bright)", fontWeight: 800 }}>
+                  <Phone size={13} style={{ verticalAlign: "middle" }} /> {player.phone}
+                </span>
+                <a
+                  href={`https://wa.me/${waNum}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="WhatsApp"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    padding: "4px 10px",
+                    borderRadius: "999px",
+                    background: "#25D366",
+                    color: "#04130d",
+                    fontWeight: 900,
+                    fontSize: "11.5px",
+                    textDecoration: "none",
+                  }}
+                >
+                  💬 واتساب
+                </a>
+              </div>
+            );
+          })()}
         </div>
 
         {reportOpen && (

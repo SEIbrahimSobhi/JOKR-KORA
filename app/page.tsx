@@ -119,6 +119,7 @@ export default function JokrKoraApp() {
   const [matches, setMatches] = useState<any[]>([]);
   const [venues, setVenues] = useState<string[]>(["ملعب أبو قلب", "ملعب الجديد"]);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [matchEndTime, setMatchEndTime] = useState("20:00");
   const [notifTab, setNotifTab] = useState<"matches" | "social" | "system">("matches");
   const [myStats, setMyStats] = useState({ matches: 0, motm: 0, commitment: 100 });
   const [inviteInput, setInviteInput] = useState("");
@@ -270,7 +271,7 @@ export default function JokrKoraApp() {
     setMyStats({
       matches: sCnt,
       motm: motmRes.count || 0,
-      commitment: commitRate,
+      commitment: Math.max(0, 100 - Number(profRes.data?.warnings_count || 0) * 15),
     });
 
     const pending = localStorage.getItem("jk-pending-invite");
@@ -299,6 +300,27 @@ export default function JokrKoraApp() {
         if (!error) {
           showToast(isAr ? "تم تحديث صورتك" : "Photo updated");
           loadUserWorkspace(user); startGlobalNotificationWatcher(user.id, () => loadUserWorkspace(user));
+        const sbLive = getSupabase();
+        if (sbLive) {
+          const liveCh = sbLive
+            .channel("jk_live_home_sync_" + user.id + "_" + Date.now())
+            .on("postgres_changes", { event: "*", schema: "public", table: "matches" }, () => loadUserWorkspace(user))
+            .on("postgres_changes", { event: "*", schema: "public", table: "participants" }, () => loadUserWorkspace(user))
+            .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: "id=eq." + user.id }, () => loadUserWorkspace(user))
+            .subscribe();
+          const onVis = () => {
+            if (document.visibilityState === "visible") loadUserWorkspace(user);
+          };
+          document.addEventListener("visibilitychange", onVis);
+          const bgInterval = setInterval(() => {
+            if (document.visibilityState === "visible") loadUserWorkspace(user);
+          }, 15000);
+          (window as any).__jkCleanupHomeSync = () => {
+            clearInterval(bgInterval);
+            document.removeEventListener("visibilitychange", onVis);
+            try { sbLive.removeChannel(liveCh); } catch {}
+          };
+        }
         } else {
           showToast(error.message, "error");
         }
@@ -370,6 +392,17 @@ export default function JokrKoraApp() {
       p_home_team_size: payload.home_team_size,
       p_away_team_size: payload.away_team_size,
       p_invite_token: payload.invite_token || null,
+      p_ends_at: (() => {
+        const base = new Date(payload.starts_at);
+        const [eh, em] = String(matchEndTime || "20:00").split(":").map(Number);
+        if (!isNaN(eh)) {
+          base.setHours(eh, em || 0, 0, 0);
+          if (base.getTime() <= new Date(payload.starts_at).getTime()) {
+            base.setDate(base.getDate() + 1);
+          }
+        }
+        return base.toISOString();
+      })(),
     });
     if (error || !rpcRes?.ok) {
       showToast(rpcRes?.error || error?.message || "تعذر إنشاء الحجز", "error");
@@ -1061,7 +1094,7 @@ export default function JokrKoraApp() {
 
           {/* ═══ NOTIFICATIONS ═══ */}
           {screen === "notifications" && (
-          <section>
+          <section style={{ maxWidth: "680px", margin: "0 auto", width: "100%" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
               <h2 className="jk-screen-title" style={{ margin: 0 }}>{isAr ? "الإشعارات" : "Notifications"}</h2>
               <div style={{ display: "flex", gap: "6px" }}>
@@ -1136,8 +1169,14 @@ export default function JokrKoraApp() {
 
               if (filtered.length === 0) {
                 return (
-                  <div className="jk-card" style={{ textAlign: "center", color: "var(--text-secondary)" }}>
-                    {isAr ? "لا توجد إشعارات في هذا القسم حاليًا" : "No notifications here"}
+                  <div className="jk-card" style={{ textAlign: "center", padding: "36px 18px", color: "var(--text-secondary)" }}>
+                    <div style={{ fontSize: "34px", marginBottom: "8px" }}>🔔</div>
+                    <div style={{ fontWeight: 800, fontSize: "14.5px", color: "var(--text-primary)", marginBottom: "4px" }}>
+                      {isAr ? "لا توجد إشعارات في هذا القسم حاليًا" : "No notifications here"}
+                    </div>
+                    <div style={{ fontSize: "12px" }}>
+                      {isAr ? "ستصلك هنا تنبيهات المباريات والأصدقاء والتحديثات فور حدوثها" : "Match, social & update alerts will appear here"}
+                    </div>
                   </div>
                 );
               }
