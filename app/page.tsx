@@ -19,6 +19,17 @@ import AppVersionScreen from "./AppVersionScreen";
 import { startGlobalNotificationWatcher } from "@/lib/nativeNotifications";
 import UpdateChecker, { CURRENT_APP_VERSION, getRealInstalledVersion, LATEST_APK_URL } from "./UpdateChecker";
 
+function extractInviteTokenFromAny(raw: string): string | null {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  const mPath = s.match(/\/invite\/([a-zA-Z0-9_-]+)/);
+  if (mPath?.[1]) return mPath[1];
+  const mQuery = s.match(/[?&](?:invite|token|code)=([a-zA-Z0-9_-]+)/);
+  if (mQuery?.[1]) return mQuery[1];
+  if (/^[a-zA-Z0-9_-]{4,36}$/.test(s)) return s;
+  return null;
+}
+
 
 const CapApp = registerPlugin<any>("App");
 
@@ -268,11 +279,14 @@ export default function JokrKoraApp() {
     const noShowCnt = Number(profRes.data?.no_shows_count || 0);
     const denom = Math.max(totalCnt, sCnt + noShowCnt);
     const commitRate = denom > 0 ? Math.max(0, Math.round((sCnt / denom) * 100)) : 100;
-    setMyStats({
-      matches: sCnt,
-      motm: motmRes.count || 0,
-      commitment: Math.max(0, 100 - Number(profRes.data?.warnings_count || 0) * 15),
-    });
+    const { data: stRpc } = await sb.rpc("get_user_match_stats", { p_user_id: currentUser.id });
+    if (stRpc) {
+      setMyStats({
+        matches: Number(stRpc.matches || 0),
+        motm: Number(stRpc.motm || 0),
+        commitment: Number(stRpc.commitment ?? 100),
+      });
+    }
 
     const pending = localStorage.getItem("jk-pending-invite");
     if (pending) await processInviteToken(pending);
@@ -300,6 +314,26 @@ export default function JokrKoraApp() {
         if (!error) {
           showToast(isAr ? "تم تحديث صورتك" : "Photo updated");
           loadUserWorkspace(user); startGlobalNotificationWatcher(user.id, () => loadUserWorkspace(user));
+        (async () => {
+          try {
+            const sbInv = getSupabase();
+            if (!sbInv) return;
+            let token = extractInviteTokenFromAny(window.location.href) || localStorage.getItem("jk_pending_invite_token");
+            const capApp = (window as any)?.Capacitor?.Plugins?.App;
+            if (!token && capApp?.getLaunchUrl) {
+              const launch = await capApp.getLaunchUrl();
+              if (launch?.url) token = extractInviteTokenFromAny(launch.url);
+            }
+            if (token) {
+              localStorage.removeItem("jk_pending_invite_token");
+              const { data: jRes } = await sbInv.rpc("join_match_by_invite_token", { p_token: token });
+              if (jRes?.ok && jRes?.match_id) {
+                await loadUserWorkspace(user);
+                setActiveMatchId(jRes.match_id);
+              }
+            }
+          } catch {}
+        })();
         const sbLive = getSupabase();
         if (sbLive) {
           const liveCh = sbLive
@@ -519,6 +553,26 @@ export default function JokrKoraApp() {
     if (savedLang) setLang(savedLang);
     if (savedTheme) setTheme(savedTheme);
     getRealInstalledVersion().then((v) => setAppVer(v.version));
+    try {
+      const initialTok = extractInviteTokenFromAny(window.location.href);
+      if (initialTok) localStorage.setItem("jk_pending_invite_token", initialTok);
+      const capApp = (window as any)?.Capacitor?.Plugins?.App;
+      if (capApp?.addListener) {
+        capApp.addListener("appUrlOpen", async (ev: any) => {
+          const tok = extractInviteTokenFromAny(ev?.url || "");
+          if (!tok) return;
+          localStorage.setItem("jk_pending_invite_token", tok);
+          const sbInv = getSupabase();
+          if (sbInv) {
+            const { data: jRes } = await sbInv.rpc("join_match_by_invite_token", { p_token: tok });
+            if (jRes?.ok && jRes?.match_id) {
+              localStorage.removeItem("jk_pending_invite_token");
+              setActiveMatchId(jRes.match_id);
+            }
+          }
+        });
+      }
+    } catch {}
 
     const sb = getSupabase();
 
@@ -1094,7 +1148,7 @@ export default function JokrKoraApp() {
 
           {/* ═══ NOTIFICATIONS ═══ */}
           {screen === "notifications" && (
-          <section style={{ maxWidth: "680px", margin: "0 auto", width: "100%" }}>
+          <section style={{ width: "100%", maxWidth: "100%" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
               <h2 className="jk-screen-title" style={{ margin: 0 }}>{isAr ? "الإشعارات" : "Notifications"}</h2>
               <div style={{ display: "flex", gap: "6px" }}>
@@ -1142,7 +1196,7 @@ export default function JokrKoraApp() {
             </div>
 
             {(() => {
-              const seenTitles = new Set<string>();
+              const seenNotifKeys = new Set<string>();
               const filtered = notifications.filter((n: any) => {
                 const rawCat = String(n.category || "");
                 const t = `${n.title_ar || ""} ${n.body_ar || ""}`;
@@ -1159,11 +1213,9 @@ export default function JokrKoraApp() {
                     : "matches";
 
                 if (bucket !== notifTab) return false;
-                if (bucket === "system") {
-                  const key = String(n.title_ar || "");
-                  if (seenTitles.has(key)) return false;
-                  seenTitles.add(key);
-                }
+                const dedupeKey = `${bucket}::${n.title_ar || ""}::${n.body_ar || ""}`;
+  if (seenNotifKeys.has(dedupeKey)) return false;
+  seenNotifKeys.add(dedupeKey);
                 return true;
               });
 

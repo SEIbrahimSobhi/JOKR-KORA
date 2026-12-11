@@ -1,3 +1,4 @@
+import ChatSettingsModal from "./ChatSettingsModal";
 "use client";
 
 import { useEffect, useRef, useState } from "react";

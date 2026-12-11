@@ -75,3 +75,36 @@ html, body {
 .jk-chat-wallpaper-royal {
   background: linear-gradient(135deg, #0b1120 0%, #172033 50%, #0f172a 100%);
 }
+
+/* ═══ JOKR-KORA v1.6.0: Rich Stadium Chat Wallpapers & Horizontal Pitch ═══ */
+.jk-chat-wp-stadium_night {
+  background-color: #071510;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.22), transparent 60%),
+    radial-gradient(circle at 50% 100%, rgba(5, 150, 105, 0.16), transparent 55%),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 28px, transparent 28px, transparent 56px);
+}
+.jk-chat-wp-ucl_royal {
+  background-color: #091124;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(59, 130, 246, 0.24), transparent 55%),
+    radial-gradient(circle at 80% 80%, rgba(99, 102, 241, 0.2), transparent 55%);
+}
+.jk-chat-wp-classic_pitch {
+  background: repeating-linear-gradient(
+    90deg,
+    #08291b 0px,
+    #08291b 34px,
+    #0b3523 34px,
+    #0b3523 68px
+  );
+}
+.jk-chat-wp-sunset_derby {
+  background-color: #180d14;
+  background-image:
+    radial-gradient(circle at 85% 15%, rgba(245, 158, 11, 0.22), transparent 50%),
+    radial-gradient(circle at 15% 85%, rgba(225, 29, 72, 0.2), transparent 55%);
+}
+.jk-chat-wp-minimal_dark {
+  background-color: #0b0f14;
+}

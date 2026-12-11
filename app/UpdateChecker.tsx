@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { Download, RefreshCw, Sparkles, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
-export const CURRENT_APP_VERSION = "1.5.9";
-export const CURRENT_APP_BUILD = "39";
+export const CURRENT_APP_VERSION = "1.6.0";
+export const CURRENT_APP_BUILD = "40";
 export const LATEST_APK_URL = "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
 
 export function isNewerVersion(remote: string, local: string): boolean {
