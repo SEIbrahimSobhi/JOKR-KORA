@@ -1,42 +1,81 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Ban, Copy, Flag, MoreVertical, Phone, Shield, X } from "lucide-react";
+import { Ban, CheckCircle2, Copy, Flag, MoreVertical, Phone, Shield, Unlock, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
 interface PlayerProfileModalProps {
   userId: string;
   currentUserId: string;
+  isOwner?: boolean;
   isAr: boolean;
   onClose: () => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
+  onBlockChange?: (targetId: string, blocked: boolean) => void;
 }
+
+const REPORT_REASONS = [
+  "سلوك غير رياضي",
+  "عدم الحضور بدون اعتذار",
+  "ألفاظ غير لائقة",
+  "حساب وهمي أو مزعج",
+];
 
 export default function PlayerProfileModal({
   userId,
   currentUserId,
+  isOwner = false,
   isAr,
   onClose,
   onNotify,
+  onBlockChange,
 }: PlayerProfileModalProps) {
   const [player, setPlayer] = useState<any>(null);
+  const [ownerStats, setOwnerStats] = useState({ matches: 0, friends: 0, commitment: 100 });
+  const [isBlocked, setIsBlocked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState("سلوك غير رياضي");
+  const [reportReason, setReportReason] = useState(REPORT_REASONS[0]);
   const [reportDetails, setReportDetails] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const sb = getSupabase();
     if (!sb || !userId) return;
+
     sb.from("profiles")
-      .select("id, display_name, avatar_url, position, player_code, phone, phone_visible, role, is_owner")
+      .select("*")
       .eq("id", userId)
       .maybeSingle()
       .then(({ data }) => {
         if (data) setPlayer(data);
       });
-  }, [userId]);
+
+    sb.from("user_blocks")
+      .select("blocker_id")
+      .eq("blocker_id", currentUserId)
+      .eq("blocked_id", userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        setIsBlocked(Boolean(data));
+      });
+
+    if (isOwner) {
+      Promise.all([
+        sb.from("participants").select("id", { count: "exact", head: true }).eq("user_id", userId),
+        sb.from("user_follows").select("following_id").eq("follower_id", userId),
+        sb.from("user_follows").select("follower_id").eq("following_id", userId),
+      ]).then(([mRes, f1, f2]) => {
+        const followingSet = new Set((f1.data || []).map((r: any) => r.following_id));
+        const mutualCount = (f2.data || []).filter((r: any) => followingSet.has(r.follower_id)).length;
+        setOwnerStats({
+          matches: mRes.count || 0,
+          friends: mutualCount,
+          commitment: 100,
+        });
+      });
+    }
+  }, [userId, currentUserId, isOwner]);
 
   if (!player) return null;
 
@@ -65,16 +104,26 @@ export default function PlayerProfileModal({
     onClose();
   }
 
-  async function blockPlayer() {
+  async function toggleBlockPlayer() {
     const sb = getSupabase();
     if (!sb) return;
-    await sb.from("user_blocks").insert({
-      blocker_id: currentUserId,
-      blocked_id: player.id,
-    });
-    await sb.from("user_follows").delete().eq("follower_id", currentUserId).eq("following_id", player.id);
-    onNotify(isAr ? "تم حظر اللاعب بنجاح" : "Player blocked");
-    onClose();
+    if (isBlocked) {
+      await sb.from("user_blocks").delete().eq("blocker_id", currentUserId).eq("blocked_id", player.id);
+      setIsBlocked(false);
+      onBlockChange?.(player.id, false);
+      onNotify(isAr ? "تم رفع الحظر عن اللاعب بنجاح ✅" : "Player unblocked");
+    } else {
+      await sb.from("user_blocks").upsert({
+        blocker_id: currentUserId,
+        blocked_id: player.id,
+      });
+      await sb.from("user_follows").delete().eq("follower_id", currentUserId).eq("following_id", player.id);
+      await sb.from("user_follows").delete().eq("follower_id", player.id).eq("following_id", currentUserId);
+      setIsBlocked(true);
+      onBlockChange?.(player.id, true);
+      onNotify(isAr ? "تم حظر اللاعب وإزالته من الأصدقاء" : "Player blocked");
+      onClose();
+    }
   }
 
   return (
@@ -96,7 +145,7 @@ export default function PlayerProfileModal({
         className="jk-card"
         style={{
           width: "100%",
-          maxWidth: "400px",
+          maxWidth: "410px",
           marginBottom: 0,
           position: "relative",
           borderColor: "var(--accent)",
@@ -133,9 +182,9 @@ export default function PlayerProfileModal({
                   border: "1px solid var(--border-color)",
                   borderRadius: "12px",
                   padding: "6px",
-                  minWidth: "165px",
+                  minWidth: "170px",
                   zIndex: 30,
-                  boxShadow: "0 12px 28px rgba(0,0,0,0.6)",
+                  boxShadow: "0 12px 28px rgba(0,0,0,0.65)",
                 }}
               >
                 <button
@@ -151,21 +200,22 @@ export default function PlayerProfileModal({
                 </button>
                 <button
                   type="button"
-                  className="jk-btn jk-btn-danger jk-btn-sm jk-btn-full"
+                  className={`jk-btn ${isBlocked ? "jk-btn-primary" : "jk-btn-danger"} jk-btn-sm jk-btn-full`}
                   style={{ justifyContent: "flex-start" }}
                   onClick={() => {
                     setMenuOpen(false);
-                    blockPlayer();
+                    toggleBlockPlayer();
                   }}
                 >
-                  <Ban size={14} /> {isAr ? "حظر اللاعب" : "Block Player"}
+                  {isBlocked ? <Unlock size={14} /> : <Ban size={14} />}
+                  {isBlocked ? (isAr ? "رفع الحظر" : "Unblock") : isAr ? "حظر اللاعب" : "Block Player"}
                 </button>
               </div>
             )}
           </div>
         </div>
 
-        <div style={{ textAlign: "center", padding: "8px 0 14px" }}>
+        <div style={{ textAlign: "center", padding: "6px 0 10px" }}>
           {player.avatar_url ? (
             <img
               src={player.avatar_url}
@@ -182,9 +232,7 @@ export default function PlayerProfileModal({
             </span>
           )}
 
-          <h3 style={{ margin: "0 0 6px", fontSize: "19px", fontWeight: 900 }}>
-            {player.display_name}
-          </h3>
+          <h3 style={{ margin: "0 0 6px", fontSize: "19px", fontWeight: 900 }}>{player.display_name}</h3>
 
           <div style={{ display: "flex", justifyContent: "center", gap: "8px", flexWrap: "wrap", marginBottom: "10px" }}>
             <span className="jk-badge">{posLabel}</span>
@@ -203,8 +251,27 @@ export default function PlayerProfileModal({
             )}
           </div>
 
+          {isOwner && !isTargetOwner && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px", marginTop: "10px" }}>
+              <div style={{ padding: "8px 4px", borderRadius: "10px", background: "var(--bg-primary)", border: "1px solid var(--border-color)" }}>
+                <div style={{ fontSize: "16px", fontWeight: 900, color: "#34d399" }}>
+                  {Math.max(0, 100 - (player.warnings_count || 0) * 15)}%
+                </div>
+                <div style={{ fontSize: "10.5px", color: "var(--text-secondary)" }}>{isAr ? "الالتزام" : "Commitment"}</div>
+              </div>
+              <div style={{ padding: "8px 4px", borderRadius: "10px", background: "var(--bg-primary)", border: "1px solid var(--border-color)" }}>
+                <div style={{ fontSize: "16px", fontWeight: 900, color: "var(--accent-bright)" }}>{ownerStats.matches}</div>
+                <div style={{ fontSize: "10.5px", color: "var(--text-secondary)" }}>{isAr ? "المباريات" : "Matches"}</div>
+              </div>
+              <div style={{ padding: "8px 4px", borderRadius: "10px", background: "var(--bg-primary)", border: "1px solid var(--border-color)" }}>
+                <div style={{ fontSize: "16px", fontWeight: 900, color: "#fbbf24" }}>{ownerStats.friends}</div>
+                <div style={{ fontSize: "10.5px", color: "var(--text-secondary)" }}>{isAr ? "الأصدقاء" : "Friends"}</div>
+              </div>
+            </div>
+          )}
+
           {player.phone_visible && player.phone && (
-            <div style={{ fontSize: "13px", color: "var(--accent-bright)", fontWeight: 700 }}>
+            <div style={{ fontSize: "13px", color: "var(--accent-bright)", fontWeight: 700, marginTop: "10px" }}>
               <Phone size={13} style={{ verticalAlign: "middle" }} /> {player.phone}
             </div>
           )}
@@ -215,20 +282,43 @@ export default function PlayerProfileModal({
             onSubmit={submitReport}
             style={{
               padding: "12px",
-              borderRadius: "12px",
+              borderRadius: "14px",
               background: "var(--bg-primary)",
               border: "1px solid var(--border-color)",
-              marginTop: "8px",
+              marginTop: "10px",
             }}
           >
-            <div className="jk-field">
-              <label className="jk-label">{isAr ? "سبب البلاغ" : "Report Reason"}</label>
-              <select className="jk-select" value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
-                <option value="سلوك غير رياضي">سلوك غير رياضي</option>
-                <option value="عدم الحضور بدون اعتذار">عدم الحضور بدون اعتذار</option>
-                <option value="ألفاظ غير لائقة">ألفاظ غير لائقة</option>
-                <option value="حساب وهمي أو مزعج">حساب وهمي أو مزعج</option>
-              </select>
+            <div style={{ fontSize: "13px", fontWeight: 800, marginBottom: "8px", color: "var(--text-primary)" }}>
+              {isAr ? "اختر سبب البلاغ:" : "Select Report Reason:"}
+            </div>
+            <div style={{ display: "grid", gap: "6px", marginBottom: "10px" }}>
+              {REPORT_REASONS.map((r) => {
+                const active = reportReason === r;
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setReportReason(r)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "9px 12px",
+                      borderRadius: "10px",
+                      background: active ? "var(--accent-glow)" : "var(--bg-secondary)",
+                      border: `1px solid ${active ? "var(--accent)" : "var(--border-color)"}`,
+                      color: active ? "var(--accent-bright)" : "var(--text-primary)",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      textAlign: "start",
+                    }}
+                  >
+                    <span>{r}</span>
+                    {active && <CheckCircle2 size={15} />}
+                  </button>
+                );
+              })}
             </div>
             <div className="jk-field">
               <textarea
@@ -243,11 +333,7 @@ export default function PlayerProfileModal({
               <button type="submit" className="jk-btn jk-btn-warn jk-btn-sm" style={{ flex: 1 }} disabled={submitting}>
                 {isAr ? "إرسال البلاغ" : "Submit"}
               </button>
-              <button
-                type="button"
-                className="jk-btn jk-btn-secondary jk-btn-sm"
-                onClick={() => setReportOpen(false)}
-              >
+              <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setReportOpen(false)}>
                 {isAr ? "إلغاء" : "Cancel"}
               </button>
             </div>

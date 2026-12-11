@@ -9,6 +9,7 @@ interface FriendsScreenProps {
   myPlayerCode?: string;
   myMatches: any[];
   isAr: boolean;
+  isOwner?: boolean;
   onOpenPlayer: (userId: string) => void;
   onNotify: (msg: string, type?: "success" | "error") => void;
 }

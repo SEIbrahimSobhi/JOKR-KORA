@@ -168,6 +168,7 @@ export default function MatchDetailsScreen({
   const [editExternalChallenge, setEditExternalChallenge] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [renewPromptOpen, setRenewPromptOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const autoPublishedRef = useRef(false);

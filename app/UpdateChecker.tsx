@@ -1,19 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { registerPlugin } from "@capacitor/core";
-import { Download, ShieldAlert, Sparkles, X } from "lucide-react";
+import { Download, RefreshCw, Sparkles, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
-const CapApp = registerPlugin<any>("App");
+export const CURRENT_APP_VERSION = "1.5.7";
+export const CURRENT_APP_BUILD = "34";
 
-export const CURRENT_APP_VERSION = "1.5.6";
-export const CURRENT_APP_BUILD = "33";
+export function isNewerVersion(remote: string, local: string): boolean {
+  const r = String(remote || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const l = String(local || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(r.length, l.length); i++) {
+    const rv = r[i] || 0;
+    const lv = l[i] || 0;
+    if (rv > lv) return true;
+    if (rv < lv) return false;
+  }
+  return false;
+}
 
 export async function getRealInstalledVersion(): Promise<{ version: string; build: string }> {
   try {
-    if (CapApp?.getInfo) {
-      const info = await CapApp.getInfo();
+    const cap = (window as any)?.Capacitor;
+    if (cap?.isNativePlatform?.() && cap?.Plugins?.App?.getInfo) {
+      const info = await cap.Plugins.App.getInfo();
       if (info?.version) {
         return {
           version: String(info.version),
@@ -25,190 +35,131 @@ export async function getRealInstalledVersion(): Promise<{ version: string; buil
   return { version: CURRENT_APP_VERSION, build: CURRENT_APP_BUILD };
 }
 
-export function isNewerVersion(remoteVer?: string | null, localVer?: string | null): boolean {
-  if (!remoteVer) return false;
-  const parse = (v: string) =>
-    String(v)
-      .replace(/^v/i, "")
-      .trim()
-      .split(".")
-      .map((n) => parseInt(n, 10) || 0);
-
-  const r = parse(remoteVer);
-  const l = parse(localVer || CURRENT_APP_VERSION);
-  const len = Math.max(r.length, l.length);
-  for (let i = 0; i < len; i++) {
-    const rv = r[i] || 0;
-    const lv = l[i] || 0;
-    if (rv > lv) return true;
-    if (rv < lv) return false;
-  }
-  return false;
-}
-
 export default function UpdateChecker({ isAr = true }: { isAr?: boolean }) {
   const [release, setRelease] = useState<any>(null);
   const [dismissed, setDismissed] = useState(false);
-  const [forceLocked, setForceLocked] = useState(false);
+  const [installedVer, setInstalledVer] = useState(CURRENT_APP_VERSION);
 
   useEffect(() => {
+    let active = true;
     const sb = getSupabase();
     if (!sb) return;
 
-    async function checkReleases() {
-      const { version } = await getRealInstalledVersion();
-      const { data } = await sb!
-        .from("app_releases")
-        .select("*")
-        .eq("active", true)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+    async function checkRelease() {
+      try {
+        const info = await getRealInstalledVersion();
+        const ver = info.version;
+        if (active) setInstalledVer(ver);
 
-      if (!data) return;
+        const { data } = await sb!
+          .from("app_releases")
+          .select("*")
+          .eq("active", true)
+          .order("created_at", { ascending: false })
+          .limit(5);
 
-      const minVer = data.minimum_supported_version || data.min_supported_version;
-      const belowMin = Boolean(minVer) && isNewerVersion(minVer, version);
-      const hasNewer = Boolean(data.version) && isNewerVersion(data.version, version);
+        if (!active || !data || data.length === 0) return;
 
-      if (belowMin || hasNewer) {
-        const mustForce = Boolean(data.force_update || data.is_mandatory) || belowMin;
-        setForceLocked(mustForce);
-        setRelease(data);
-        if (mustForce) setDismissed(false);
-      }
+        const latest = data[0];
+        const minVer = latest.min_supported_version || latest.minimum_supported_version || ver;
+        const belowMin = isNewerVersion(minVer, ver);
+        const hasNewer = isNewerVersion(latest.version, ver);
+
+        if (hasNewer || belowMin) {
+          setRelease({
+            ...latest,
+            force_update: Boolean(latest.force_update || latest.is_mandatory || belowMin),
+          });
+          setDismissed(false);
+        } else {
+          setRelease(null);
+        }
+      } catch {}
     }
 
-    checkReleases();
+    checkRelease();
 
-    const chan = sb
-      .channel("live_app_releases_v153")
-      .on("postgres_changes", { event: "*", schema: "public", table: "app_releases" }, () => {
-        checkReleases();
-      })
-      .subscribe();
+    let channel: any = null;
+    try {
+      const uniqueChannel = `live_app_releases_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      channel = sb
+        .channel(uniqueChannel)
+        .on("postgres_changes", { event: "*", schema: "public", table: "app_releases" }, () => {
+          checkRelease();
+        })
+        .subscribe();
+    } catch {}
 
     return () => {
-      sb.removeChannel(chan);
+      active = false;
+      if (channel) {
+        try {
+          sb.removeChannel(channel);
+        } catch {}
+      }
     };
   }, []);
 
-  useEffect(() => {
-    if (!release || !forceLocked || dismissed) return;
-    let handle: any = null;
-    if (CapApp?.addListener) {
-      CapApp.addListener("backButton", () => {
-        // قفل زر الرجوع بالكامل عند تفعيل التحديث الإجباري
-      })
-        .then((l: any) => {
-          handle = l;
-        })
-        .catch(() => {});
-    }
-    return () => {
-      handle?.remove?.();
-    };
-  }, [release, forceLocked, dismissed]);
-
-  if (!release || (dismissed && !forceLocked)) return null;
+  if (!release || (dismissed && !release.force_update)) return null;
 
   const rawUrl = release.download_url || release.apk_url;
-  const apkUrl = rawUrl?.startsWith("/")
-    ? `https://github.com/SEIbrahimSobhi/JOKR-KORA${rawUrl}`
-    : rawUrl || "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
+  const downloadUrl =
+    rawUrl && rawUrl.startsWith("http")
+      ? rawUrl
+      : "https://github.com/SEIbrahimSobhi/JOKR-KORA/releases/latest/download/app-debug.apk";
 
   return (
     <div
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 999999,
+        zIndex: 99998,
+        background: "rgba(0,0,0,0.85)",
+        backdropFilter: "blur(8px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "16px",
-        background: forceLocked ? "rgba(2, 6, 5, 0.97)" : "rgba(0, 0, 0, 0.82)",
-        backdropFilter: "blur(10px)",
-      }}
-      onClick={() => {
-        if (!forceLocked) setDismissed(true);
+        padding: "18px",
       }}
     >
-      <div
-        className="jk-card"
-        style={{
-          width: "100%",
-          maxWidth: "420px",
-          marginBottom: 0,
-          border: forceLocked ? "2px solid #ef4444" : "1.5px solid #10b981",
-          boxShadow: "0 28px 70px rgba(0,0,0,0.92)",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="jk-match-top" style={{ marginBottom: "10px" }}>
-          <span className={`jk-badge ${forceLocked ? "danger" : ""}`}>
-            {forceLocked ? (
-              <>
-                <ShieldAlert size={13} /> {isAr ? "تحديث إجباري مطلوب" : "Mandatory Update"}
-              </>
-            ) : (
-              <>
-                <Sparkles size={13} /> {isAr ? "تحديث جديد متاح" : "New Update"}
-              </>
-            )}
+      <div className="jk-card" style={{ maxWidth: "400px", width: "100%", borderColor: "var(--accent)", marginBottom: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+          <span className="jk-badge">
+            <Sparkles size={13} /> {isAr ? `تحديث جديد v${release.version}` : `Update v${release.version}`}
           </span>
-          {!forceLocked && (
+          {!release.force_update && (
             <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => setDismissed(true)}>
               <X size={14} />
             </button>
           )}
         </div>
 
-        <h3 style={{ margin: "0 0 8px", fontSize: "18px", color: "#fff" }}>
-          {isAr
-            ? `يتوفر إصدار جديد من JOKR KORA (v${release.version})`
-            : `JOKR KORA v${release.version} Available`}
+        <h3 style={{ margin: "0 0 6px", fontSize: "18px", fontWeight: 900 }}>
+          {isAr ? `يتوفر إصدار جديد من JOKR KORA` : "New JOKR KORA Version Available"}
         </h3>
-
-        <p style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: 1.6, whiteSpace: "pre-line" }}>
-          {isAr ? release.release_notes_ar || release.release_notes : release.release_notes}
+        <p style={{ margin: "0 0 12px", fontSize: "13px", color: "var(--text-secondary)", whiteSpace: "pre-line" }}>
+          {release.release_notes_ar || release.release_notes || (isAr ? "تحسينات في الأداء وإصلاحات مهمة." : "Performance improvements and fixes.")}
         </p>
 
-        {forceLocked && (
-          <div
-            style={{
-              padding: "9px 12px",
-              borderRadius: "10px",
-              background: "rgba(239, 68, 68, 0.16)",
-              border: "1px solid rgba(239, 68, 68, 0.4)",
-              color: "#fca5a5",
-              fontSize: "12px",
-              fontWeight: 800,
-              marginBottom: "12px",
-            }}
-          >
-            {isAr
-              ? "⛔ تم إيقاف الإصدار القديم. يجب تحديث التطبيق الآن للمتابعة."
-              : "⛔ This version is no longer supported. Update now to continue."}
-          </div>
-        )}
-
-        <div style={{ display: "flex", gap: "8px", marginTop: "12px" }}>
-          <a
-            href={apkUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="jk-btn jk-btn-primary"
-            style={{ flex: 1, justifyContent: "center", textDecoration: "none" }}
-          >
-            <Download size={16} /> {isAr ? "تحديث التطبيق الآن" : "Update Now"}
-          </a>
-          {!forceLocked && (
-            <button type="button" className="jk-btn jk-btn-secondary" onClick={() => setDismissed(true)}>
-              {isAr ? "لاحقًا" : "Later"}
-            </button>
-          )}
+        <div style={{ fontSize: "11.5px", color: "var(--text-secondary)", marginBottom: "14px" }}>
+          {isAr ? `إصدارك الحالي: v${installedVer}` : `Current version: v${installedVer}`}
         </div>
+
+        <a
+          href={downloadUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="jk-btn jk-btn-primary jk-btn-full"
+          style={{ textDecoration: "none", marginBottom: release.force_update ? 0 : "8px" }}
+        >
+          <Download size={16} /> {isAr ? "تنزيل وتثبيت التحديث الآن" : "Download Update Now"}
+        </a>
+
+        {!release.force_update && (
+          <button type="button" className="jk-btn jk-btn-secondary jk-btn-full jk-btn-sm" onClick={() => setDismissed(true)}>
+            <RefreshCw size={13} /> {isAr ? "لاحقًا" : "Later"}
+          </button>
+        )}
       </div>
     </div>
   );

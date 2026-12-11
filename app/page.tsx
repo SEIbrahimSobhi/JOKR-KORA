@@ -45,7 +45,14 @@ class ErrorBoundary extends React.Component<
           <p style={{ color: "var(--text-secondary)", fontSize: "13px", marginBottom: "16px" }}>
             {this.state.error?.message}
           </p>
-          <button type="button" className="jk-btn jk-btn-primary" onClick={() => window.location.reload()}>
+          <button type="button" className="jk-btn jk-btn-primary" onClick={() => {
+    this.setState({ hasError: false, error: null });
+    try {
+      window.location.href = window.location.origin + window.location.pathname;
+    } catch {
+      window.location.reload();
+    }
+  }}>
             إعادة تحميل التطبيق
           </button>
         </div>
@@ -810,8 +817,7 @@ export default function JokrKoraApp() {
         <CenterFeedback message={toastMsg} type={toastType} onClose={() => setToastMsg("")} />
 
         {inspectPlayerId && (
-          <PlayerProfileModal
-            userId={inspectPlayerId}
+          <PlayerProfileModal isOwner={isOwner} userId={inspectPlayerId}
             currentUserId={user.id}
             isAr={isAr}
             onClose={() => setInspectPlayerId(null)}
@@ -840,7 +846,7 @@ export default function JokrKoraApp() {
             <button
               type="button"
               className={`jk-side-btn ${screen === "notifications" ? "active" : ""}`}
-              onClick={() => navigateTo("notifications")}
+              onClick={() => { if (user) loadUserWorkspace(user); navigateTo("notifications"); }}
             >
               <Bell size={18} />
               <span>{isAr ? "الإشعارات" : "Notifications"} {unreadCount > 0 ? `(${unreadCount})` : ""}</span>
@@ -943,8 +949,7 @@ export default function JokrKoraApp() {
 
           {/* ═══ FRIENDS ═══ */}
           {screen === "friends" && (
-            <FriendsScreen
-              currentUserId={user.id}
+            <FriendsScreen isOwner={isOwner} currentUserId={user.id}
               myPlayerCode={profile?.player_code}
               myMatches={matches}
               isAr={isAr}
@@ -1390,7 +1395,7 @@ export default function JokrKoraApp() {
           <button type="button" className={`jk-nav-item ${screen === "friends" ? "active" : ""}`} onClick={() => navigateTo("friends")}>
             <Users size={20} /> <span>{isAr ? "أصدقائي" : "Friends"}</span>
           </button>
-          <button type="button" className={`jk-nav-item ${screen === "notifications" ? "active" : ""}`} onClick={() => navigateTo("notifications")}>
+          <button type="button" className={`jk-nav-item ${screen === "notifications" ? "active" : ""}`} onClick={() => { if (user) loadUserWorkspace(user); navigateTo("notifications"); }}>
             <Bell size={20} />
             {unreadCount > 0 && <span className="jk-nav-dot" />}
             <span>{isAr ? "الإشعارات" : "Alerts"}</span>
