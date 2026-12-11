@@ -425,6 +425,28 @@ export default function OwnerConsoleScreen({ isAr, onBack, onNotify }: OwnerCons
                   </button>
                 </div>
               )}
+              {rep.reported_user_id && (
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px", paddingTop: "8px", borderTop: "1px solid var(--border-color)" }}>
+                  <button type="button" className="jk-btn jk-btn-warn jk-btn-sm" onClick={() => moderateUser(rep.reported_user_id, "warn")}>
+                    {isAr ? "⚠️ إنذار (+1)" : "Warn"}
+                  </button>
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => manageWarnings(rep.reported_user_id, false)}>
+                    {isAr ? "➖ إزالة إنذار" : "Remove Warn"}
+                  </button>
+                  <button type="button" className="jk-btn jk-btn-secondary jk-btn-sm" onClick={() => manageWarnings(rep.reported_user_id, true)}>
+                    {isAr ? "🧹 تصفير" : "Clear"}
+                  </button>
+                  <button type="button" className="jk-btn jk-btn-warn jk-btn-sm" onClick={() => { setHours("24"); moderateUser(rep.reported_user_id, "suspend"); }}>
+                    {isAr ? "⏳ إيقاف 24 ساعة" : "24h"}
+                  </button>
+                  <button type="button" className="jk-btn jk-btn-danger jk-btn-sm" onClick={() => moderateUser(rep.reported_user_id, "ban")}>
+                    {isAr ? "🚫 تبنيد دائم" : "Ban"}
+                  </button>
+                  <button type="button" className="jk-btn jk-btn-primary jk-btn-sm" onClick={() => moderateUser(rep.reported_user_id, "unban")}>
+                    {isAr ? "✅ فك الحظر" : "Unban"}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
