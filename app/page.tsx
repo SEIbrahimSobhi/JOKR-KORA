@@ -30,7 +30,6 @@ function extractInviteTokenFromAny(raw: string): string | null {
   return null;
 }
 
-
 const CapApp = registerPlugin<any>("App");
 
 // ═══════════════════════════════════════════════════════
